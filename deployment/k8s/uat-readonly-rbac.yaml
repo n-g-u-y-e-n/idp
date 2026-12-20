@@ -1,0 +1,80 @@
+# Least-privilege READ-ONLY RBAC for Backstage Kubernetes Plugin in UAT
+# Complies with SRS FR-RT-016 (no cluster-admin), FR-RT-017 (no Secrets access),
+# and NFR-SEC-021 (never deploy into PROD clusters).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: backstage-idp-uat-readonly
+  namespace: idp-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: backstage-idp-uat-readonly
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - services
+      - configmaps
+      - limitranges
+      - resourcequotas
+      - namespaces
+      - events
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources:
+      - deployments
+      - replicasets
+      - statefulsets
+      - daemonsets
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources:
+      - jobs
+      - cronjobs
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources:
+      - horizontalpodautoscalers
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources:
+      - ingresses
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources:
+      - pods
+    verbs: ["get", "list"]
+  - apiGroups: ["argoproj.io"]
+    resources:
+      - applications
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.istio.io"]
+    resources:
+      - gateways
+      - virtualservices
+      - destinationrules
+      - serviceentries
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["security.istio.io"]
+    resources:
+      - authorizationpolicies
+      - requestauthentications
+      - peerauthentications
+    verbs: ["get", "list", "watch"]
+# NOTE: `secrets` is intentionally OMITTED and write verbs are strictly forbidden.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: backstage-idp-uat-readonly-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: backstage-idp-uat-readonly
+subjects:
+  - kind: ServiceAccount
+    name: backstage-idp-uat-readonly
+    namespace: idp-system
