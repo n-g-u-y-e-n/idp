@@ -98,3 +98,25 @@ proxy:
       allowedMethods: ['GET']
       headers:
         Authorization: Bearer ${GRAFANA_TOKEN}
+
+opsIntegrations:
+  mode: live
+  defectDojo:
+    url: ${DEFECTDOJO_URL}
+    token: ${DEFECTDOJO_API_TOKEN}
+  jira:
+    url: ${JIRA_URL}
+    token: ${JIRA_API_TOKEN}
+  linearB:
+    url: ${LINEARB_URL}
+    token: ${LINEARB_API_TOKEN}
+  logs:
+    lokiUrl: ${UAT_LOKI_URL}
+    kibanaUrl: ${UAT_KIBANA_URL}
+    kibanaApiKey: ${UAT_KIBANA_API_KEY}
+    splunkUrl: ${UAT_SPLUNK_URL}
+    splunkToken: ${UAT_SPLUNK_TOKEN}
+  redis:
+    instanceName: ${UAT_REDIS_INSTANCE:-ocb-uat-redis}
+    environment: uat
+

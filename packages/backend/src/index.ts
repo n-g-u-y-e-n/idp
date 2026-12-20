@@ -56,4 +56,7 @@ backend.add(import('@backstage/plugin-signals-backend'));
 backend.add(import('@backstage/plugin-mcp-actions-backend'));
 backend.add(import('@backstage-community/plugin-mcp-chat-backend'));
 
+// Isolated OCB Ops Integrations (DefectDojo, Jira/LinearB DORA, Unified Non-Prod Logs, Redis)
+backend.add(import('@internal/plugin-ops-integrations-backend'));
+
 backend.start();

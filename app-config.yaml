@@ -207,3 +207,11 @@ mcpActions:
 mcpChat:
   providers: []
   mcpServers: []
+
+# Isolated OCB Ops Integrations (DefectDojo, Jira/LinearB DORA, Non-Prod Logs, Redis)
+opsIntegrations:
+  mode: fixture
+  redis:
+    instanceName: ocb-uat-redis
+    environment: uat
+
