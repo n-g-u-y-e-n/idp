@@ -1,55 +1,90 @@
 app:
-  # Should be the same as backend.baseUrl when using the `app-backend` plugin.
-  baseUrl: http://localhost:7007
+  baseUrl: ${APP_BASE_URL}
 
 backend:
-  # Note that the baseUrl should be the URL that the browser and other clients
-  # should use when communicating with the backend, i.e. it needs to be
-  # reachable not just from within the backend host, but from all of your
-  # callers. When its value is "http://localhost:7007", it's strictly private
-  # and can't be reached by others.
-  baseUrl: http://localhost:7007
-  # The listener can also be expressed as a single <host>:<port> string. In this case we bind to
-  # all interfaces, the most permissive setting. The right value depends on your specific deployment.
-  listen: ':7007'
-
-  # config options: https://node-postgres.com/apis/client
+  baseUrl: ${BACKEND_BASE_URL}
+  listen:
+    port: 7007
+  auth:
+    keys:
+      - secret: ${BACKEND_SECRET}
   database:
     client: pg
+    pluginDivisionMode: schema
     connection:
       host: ${POSTGRES_HOST}
-      port: ${POSTGRES_PORT}
+      port: ${POSTGRES_PORT:-5432}
       user: ${POSTGRES_USER}
       password: ${POSTGRES_PASSWORD}
-      # https://node-postgres.com/features/ssl
-      # you can set the sslmode configuration option via the `PGSSLMODE` environment variable
-      # see https://www.postgresql.org/docs/current/libpq-ssl.html Table 33.1. SSL Mode Descriptions (e.g. require)
-      # ssl:
-      #   ca: # if you have a CA file and want to verify it you can uncomment this section
-      #     $file: <file-path>/ca/server.crt
+      database: ${POSTGRES_DB:-backstage_idp}
+      ssl:
+        rejectUnauthorized: true
 
 auth:
+  environment: production
+  ocb:
+    allowedDomains:
+      - ocb.com.vn
+    allowBootstrapWithoutCatalogUser: false
   providers:
-    guest: {}
+    microsoft:
+      production:
+        clientId: ${AUTH_MICROSOFT_CLIENT_ID}
+        clientSecret: ${AUTH_MICROSOFT_CLIENT_SECRET}
+        tenantId: ${AUTH_MICROSOFT_TENANT_ID}
+        domainHint: ${AUTH_MICROSOFT_TENANT_ID}
 
-catalog:
-  # Overrides the default list locations from app-config.yaml as these contain example data.
-  # See https://backstage.io/docs/features/software-catalog/#adding-components-to-the-catalog for more details
-  # on how to get entities into the catalog.
-  locations:
-    # Local example data, replace this with your production config, these are intended for demo use only.
-    # File locations are relative to the backend process, typically in a deployed context, such as in a Docker container, this will be the root
-    - type: file
-      target: ./examples/entities.yaml
+kubernetes:
+  serviceLocatorMethod:
+    type: 'multiTenant'
+  clusterLocatorMethods:
+    - type: 'config'
+      clusters:
+        - url: ${UAT_K8S_API_URL}
+          name: ${UAT_K8S_CLUSTER_NAME:-ocb-uat-k8s}
+          authProvider: 'serviceAccount'
+          serviceAccountToken: ${UAT_K8S_READONLY_SA_TOKEN}
+          skipTLSVerify: false
+          caData: ${UAT_K8S_CA_DATA}
 
-    # Local example template
-    - type: file
-      target: ./examples/template/template.yaml
-      rules:
-        - allow: [Template]
+argocd:
+  appLocatorMethods:
+    - type: 'config'
+      instances:
+        - name: uat-argocd
+          url: ${UAT_ARGOCD_URL}
+          token: ${UAT_ARGOCD_READONLY_TOKEN}
 
-    # Local example organizational data
-    - type: file
-      target: ./examples/org.yaml
-      rules:
-        - allow: [User, Group]
+idp:
+  observed:
+    mode: live
+    uatK8s:
+      enabled: true
+      clusterName: ${UAT_K8S_CLUSTER_NAME:-ocb-uat-k8s}
+      apiUrl: ${UAT_K8S_API_URL}
+      serviceAccountToken: ${UAT_K8S_READONLY_SA_TOKEN}
+      namespaces:
+        - composite-uat
+        - atomic-uat
+        - billing-uat
+        - open-banking-uat
+      frequencyMinutes: 15
+    runtimeLineage:
+      enabled: true
+      clusterName: ${UAT_KAFKA_CLUSTER_NAME:-ocb-uat-kafka}
+      kafkaBrokers:
+        - ${UAT_KAFKA_BROKER_1}
+      kafkaUsername: ${UAT_KAFKA_SASL_USER}
+      kafkaPassword: ${UAT_KAFKA_SASL_PASSWORD}
+      otelSummaryEndpoint: ${UAT_OTEL_LINEAGE_ENDPOINT}
+      frequencyMinutes: 15
+    gitlabAst:
+      enabled: true
+      apiBaseUrl: ${GITLAB_API_BASE_URL}
+      token: ${GITLAB_READ_API_TOKEN}
+      group: ${GITLAB_ROOT_GROUP:-ocb/ocb-integration-middleware}
+      targetBranches:
+        - uat
+        - release/uat
+        - main
+      frequencyMinutes: 30

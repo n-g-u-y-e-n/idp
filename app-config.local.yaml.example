@@ -1,0 +1,19 @@
+# Copy to app-config.local.yaml (gitignored) to run against local Docker Compose PostgreSQL & Redpanda.
+backend:
+  database:
+    client: pg
+    pluginDivisionMode: schema
+    connection:
+      host: 127.0.0.1
+      port: 5432
+      user: idp
+      password: idp_local_dev_password
+      database: backstage_idp
+
+portal:
+  legacyReferenceUrl: http://localhost:3001/backstage
+
+idp:
+  observed:
+    # Use 'fixture' for offline OCB-shaped dataset, or 'live' with local Redpanda / UAT VPN
+    mode: fixture
