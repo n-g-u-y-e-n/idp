@@ -39,6 +39,8 @@ export const SidebarContent = NavContentBlueprint.make({
             {nav.take('page:techdocs')}
             {nav.take('page:scaffolder')}
             {nav.take('page:explore')}
+            {nav.take('page:ops-integrations')}
+            {nav.take('page:dev-toolbox')}
             <SidebarDivider />
             <SidebarScrollWrapper>
               {nav.rest({ sortBy: 'title' })}

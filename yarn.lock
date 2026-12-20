@@ -6792,7 +6792,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@internal/audit-client@workspace:libraries/audit-client":
+"@internal/audit-client@npm:0.1.0, @internal/audit-client@workspace:libraries/audit-client":
   version: 0.0.0-use.local
   resolution: "@internal/audit-client@workspace:libraries/audit-client"
   dependencies:
@@ -6830,6 +6830,58 @@ __metadata:
     "@backstage/cli": "npm:^0.37.0"
     "@backstage/plugin-permission-common": "npm:^0.9.14"
     "@backstage/plugin-permission-node": "npm:^0.11.7"
+  languageName: unknown
+  linkType: soft
+
+"@internal/plugin-dev-toolbox@npm:0.1.0, @internal/plugin-dev-toolbox@workspace:plugins/dev-toolbox":
+  version: 0.0.0-use.local
+  resolution: "@internal/plugin-dev-toolbox@workspace:plugins/dev-toolbox"
+  dependencies:
+    "@backstage/cli": "npm:^0.37.0"
+    "@backstage/core-components": "npm:^0.18.17"
+    "@backstage/frontend-plugin-api": "npm:^1.1.0"
+    "@material-ui/core": "npm:^4.12.2"
+    "@material-ui/icons": "npm:^4.9.1"
+  peerDependencies:
+    react: ^18.0.2
+    react-dom: ^18.0.2
+    react-router-dom: ^6.30.2
+  languageName: unknown
+  linkType: soft
+
+"@internal/plugin-ops-integrations-backend@npm:0.1.0, @internal/plugin-ops-integrations-backend@workspace:plugins/ops-integrations-backend":
+  version: 0.0.0-use.local
+  resolution: "@internal/plugin-ops-integrations-backend@workspace:plugins/ops-integrations-backend"
+  dependencies:
+    "@backstage/backend-plugin-api": "npm:^1.12.1"
+    "@backstage/cli": "npm:^0.37.0"
+    "@backstage/errors": "npm:^1.4.1"
+    "@backstage/plugin-permission-common": "npm:^0.9.14"
+    "@internal/audit-client": "npm:0.1.0"
+    "@internal/integration-core": "npm:0.1.0"
+    "@internal/shared-types": "npm:0.1.0"
+    "@types/express": "npm:^4.17.21"
+    express: "npm:^4.21.0"
+    express-promise-router: "npm:^4.1.1"
+    zod: "npm:^4.0.0"
+  languageName: unknown
+  linkType: soft
+
+"@internal/plugin-ops-integrations@npm:0.1.0, @internal/plugin-ops-integrations@workspace:plugins/ops-integrations":
+  version: 0.0.0-use.local
+  resolution: "@internal/plugin-ops-integrations@workspace:plugins/ops-integrations"
+  dependencies:
+    "@backstage/cli": "npm:^0.37.0"
+    "@backstage/core-components": "npm:^0.18.17"
+    "@backstage/frontend-plugin-api": "npm:^1.1.0"
+    "@backstage/plugin-catalog-react": "npm:^4.1.0"
+    "@internal/shared-types": "npm:0.1.0"
+    "@material-ui/core": "npm:^4.12.2"
+    "@material-ui/icons": "npm:^4.9.1"
+  peerDependencies:
+    react: ^18.0.2
+    react-dom: ^18.0.2
+    react-router-dom: ^6.30.2
   languageName: unknown
   linkType: soft
 
@@ -15527,6 +15579,8 @@ __metadata:
     "@backstage/plugin-techdocs-module-addons-contrib": "npm:^1.2.1"
     "@backstage/plugin-user-settings": "npm:^0.9.10"
     "@backstage/ui": "npm:^0.20.1"
+    "@internal/plugin-dev-toolbox": "npm:0.1.0"
+    "@internal/plugin-ops-integrations": "npm:0.1.0"
     "@material-ui/core": "npm:^4.12.2"
     "@material-ui/icons": "npm:^4.9.1"
     "@playwright/test": "npm:^1.32.3"
@@ -16190,6 +16244,7 @@ __metadata:
     "@backstage/plugin-user-settings-backend": "npm:^0.4.10"
     "@internal/module-auth-microsoft-ocb": "npm:0.1.0"
     "@internal/module-permission-policy": "npm:0.1.0"
+    "@internal/plugin-ops-integrations-backend": "npm:0.1.0"
     app: "npm:0.0.0"
     better-sqlite3: "npm:^12.0.0"
     node-gyp: "npm:^10.0.0"
@@ -20176,7 +20231,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"express-promise-router@npm:^4.1.0":
+"express-promise-router@npm:^4.1.0, express-promise-router@npm:^4.1.1":
   version: 4.1.1
   resolution: "express-promise-router@npm:4.1.1"
   dependencies:
@@ -20230,7 +20285,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"express@npm:^4.17.1, express@npm:^4.18.1, express@npm:^4.22.0, express@npm:^4.22.1":
+"express@npm:^4.17.1, express@npm:^4.18.1, express@npm:^4.21.0, express@npm:^4.22.0, express@npm:^4.22.1":
   version: 4.22.3
   resolution: "express@npm:4.22.3"
   dependencies:
