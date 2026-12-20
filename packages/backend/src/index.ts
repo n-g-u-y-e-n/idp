@@ -52,11 +52,4 @@ backend.add(import('@backstage/plugin-notifications-backend'));
 backend.add(import('@backstage/plugin-signals-backend'));
 backend.add(import('@backstage/plugin-mcp-actions-backend'));
 
-// Stage 1 — Observed Discovery, Directional Lineage & Reconciliation
-backend.add(import('@internal/plugin-lineage-backend'));
-backend.add(import('@internal/module-catalog-processors'));
-backend.add(import('@internal/module-catalog-provider-uat-k8s'));
-backend.add(import('@internal/module-catalog-provider-lineage-runtime'));
-backend.add(import('@internal/module-catalog-provider-gitlab-ast'));
-
 backend.start();

@@ -3393,7 +3393,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@backstage/plugin-catalog-common@npm:^1.1.7, @backstage/plugin-catalog-common@npm:^1.2.1, @backstage/plugin-catalog-common@npm:^1.2.3":
+"@backstage/plugin-catalog-common@npm:^1.1.7, @backstage/plugin-catalog-common@npm:^1.2.3":
   version: 1.2.3
   resolution: "@backstage/plugin-catalog-common@npm:1.2.3"
   dependencies:
@@ -6266,7 +6266,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@internal/audit-client@npm:0.1.0, @internal/audit-client@workspace:libraries/audit-client":
+"@internal/audit-client@workspace:libraries/audit-client":
   version: 0.0.0-use.local
   resolution: "@internal/audit-client@workspace:libraries/audit-client"
   dependencies:
@@ -6296,68 +6296,6 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@internal/module-catalog-processors@workspace:modules/catalog-processors":
-  version: 0.0.0-use.local
-  resolution: "@internal/module-catalog-processors@workspace:modules/catalog-processors"
-  dependencies:
-    "@backstage/backend-plugin-api": "npm:^1.12.1"
-    "@backstage/catalog-model": "npm:^1.10.4"
-    "@backstage/cli": "npm:^0.37.0"
-    "@backstage/plugin-catalog-common": "npm:^1.2.1"
-    "@backstage/plugin-catalog-node": "npm:^4.0.0"
-    "@internal/shared-types": "npm:0.1.0"
-  languageName: unknown
-  linkType: soft
-
-"@internal/module-catalog-provider-gitlab-ast@workspace:modules/catalog-provider-gitlab-ast":
-  version: 0.0.0-use.local
-  resolution: "@internal/module-catalog-provider-gitlab-ast@workspace:modules/catalog-provider-gitlab-ast"
-  dependencies:
-    "@backstage/backend-plugin-api": "npm:^1.12.1"
-    "@backstage/catalog-model": "npm:^1.10.4"
-    "@backstage/cli": "npm:^0.37.0"
-    "@backstage/plugin-catalog-node": "npm:^4.0.0"
-    "@backstage/plugin-events-node": "npm:^0.5.1"
-    "@internal/integration-core": "npm:0.1.0"
-    "@internal/plugin-lineage-backend": "npm:0.1.0"
-    "@internal/shared-types": "npm:0.1.0"
-    "@types/js-yaml": "npm:^4.0.9"
-    fast-xml-parser: "npm:^5.12.1"
-    js-yaml: "npm:^4.1.0"
-    node-sql-parser: "npm:^5.4.0"
-  languageName: unknown
-  linkType: soft
-
-"@internal/module-catalog-provider-lineage-runtime@workspace:modules/catalog-provider-lineage-runtime":
-  version: 0.0.0-use.local
-  resolution: "@internal/module-catalog-provider-lineage-runtime@workspace:modules/catalog-provider-lineage-runtime"
-  dependencies:
-    "@backstage/backend-plugin-api": "npm:^1.12.1"
-    "@backstage/catalog-model": "npm:^1.10.4"
-    "@backstage/cli": "npm:^0.37.0"
-    "@backstage/plugin-catalog-node": "npm:^4.0.0"
-    "@internal/integration-core": "npm:0.1.0"
-    "@internal/plugin-lineage-backend": "npm:0.1.0"
-    "@internal/shared-types": "npm:0.1.0"
-    kafkajs: "npm:^2.2.4"
-  languageName: unknown
-  linkType: soft
-
-"@internal/module-catalog-provider-uat-k8s@workspace:modules/catalog-provider-uat-k8s":
-  version: 0.0.0-use.local
-  resolution: "@internal/module-catalog-provider-uat-k8s@workspace:modules/catalog-provider-uat-k8s"
-  dependencies:
-    "@backstage/backend-plugin-api": "npm:^1.12.1"
-    "@backstage/catalog-model": "npm:^1.10.4"
-    "@backstage/cli": "npm:^0.37.0"
-    "@backstage/plugin-catalog-node": "npm:^4.0.0"
-    "@internal/integration-core": "npm:0.1.0"
-    "@internal/plugin-lineage-backend": "npm:0.1.0"
-    "@internal/shared-types": "npm:0.1.0"
-    "@kubernetes/client-node": "npm:^1.4.0"
-  languageName: unknown
-  linkType: soft
-
 "@internal/module-permission-policy@workspace:modules/permission-policy":
   version: 0.0.0-use.local
   resolution: "@internal/module-permission-policy@workspace:modules/permission-policy"
@@ -6366,27 +6304,6 @@ __metadata:
     "@backstage/cli": "npm:^0.37.0"
     "@backstage/plugin-permission-common": "npm:^0.9.14"
     "@backstage/plugin-permission-node": "npm:^0.11.7"
-  languageName: unknown
-  linkType: soft
-
-"@internal/plugin-lineage-backend@npm:0.1.0, @internal/plugin-lineage-backend@workspace:plugins/lineage-backend":
-  version: 0.0.0-use.local
-  resolution: "@internal/plugin-lineage-backend@workspace:plugins/lineage-backend"
-  dependencies:
-    "@backstage/backend-plugin-api": "npm:^1.12.1"
-    "@backstage/catalog-client": "npm:^1.16.5"
-    "@backstage/catalog-model": "npm:^1.10.4"
-    "@backstage/cli": "npm:^0.37.0"
-    "@backstage/errors": "npm:^1.4.1"
-    "@backstage/plugin-permission-common": "npm:^0.9.14"
-    "@internal/audit-client": "npm:0.1.0"
-    "@internal/integration-core": "npm:0.1.0"
-    "@internal/shared-types": "npm:0.1.0"
-    "@types/express": "npm:^4.17.21"
-    express: "npm:^4.21.0"
-    express-promise-router: "npm:^4.1.1"
-    knex: "npm:^3.1.0"
-    zod: "npm:^4.0.0"
   languageName: unknown
   linkType: soft
 
@@ -7302,7 +7219,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@kubernetes/client-node@npm:1.4.0, @kubernetes/client-node@npm:^1.4.0":
+"@kubernetes/client-node@npm:1.4.0":
   version: 1.4.0
   resolution: "@kubernetes/client-node@npm:1.4.0"
   dependencies:
@@ -12970,7 +12887,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/js-yaml@npm:^4.0.0, @types/js-yaml@npm:^4.0.1, @types/js-yaml@npm:^4.0.9":
+"@types/js-yaml@npm:^4.0.0, @types/js-yaml@npm:^4.0.1":
   version: 4.0.9
   resolution: "@types/js-yaml@npm:4.0.9"
   checksum: 10c0/24de857aa8d61526bbfbbaa383aa538283ad17363fcd5bb5148e2c7f604547db36646440e739d78241ed008702a8920665d1add5618687b6743858fae00da211
@@ -13152,13 +13069,6 @@ __metadata:
   dependencies:
     "@types/express": "npm:*"
   checksum: 10c0/09039429a9178117a80880c4e7d437abc83216eac5e0c97bc6f14a03a59193386cff484931dc880693f8b13a512c366ef7a51ecd8cc1a63f17366be68161f633
-  languageName: node
-  linkType: hard
-
-"@types/pegjs@npm:^0.10.0":
-  version: 0.10.6
-  resolution: "@types/pegjs@npm:0.10.6"
-  checksum: 10c0/ee4a31cf07679ae5422fec95e499ad059483a9ab2815af1ada0ee858a00af6c7e6579a8e172810c1c9db04005941bef96d0dd2c28648769211f57df330f9c30f
   languageName: node
   linkType: hard
 
@@ -15888,13 +15798,6 @@ __metadata:
   dependencies:
     require-from-string: "npm:^2.0.2"
   checksum: 10c0/b608addec6bd6e5d1c0cc7b6116002d589c6e666966503aca2aa7b2f61717ecaaeb0ac1a16c1374d61ee757de4f2f24017312a70781f5c4b127ffab54a2f7187
-  languageName: node
-  linkType: hard
-
-"big-integer@npm:^1.6.48":
-  version: 1.6.52
-  resolution: "big-integer@npm:1.6.52"
-  checksum: 10c0/9604224b4c2ab3c43c075d92da15863077a9f59e5d4205f4e7e76acd0cd47e8d469ec5e5dba8d9b32aa233951893b29329ca56ac80c20ce094b4a647a66abae0
   languageName: node
   linkType: hard
 
@@ -19674,7 +19577,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"express-promise-router@npm:^4.1.0, express-promise-router@npm:^4.1.1":
+"express-promise-router@npm:^4.1.0":
   version: 4.1.1
   resolution: "express-promise-router@npm:4.1.1"
   dependencies:
@@ -19728,7 +19631,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"express@npm:^4.17.1, express@npm:^4.21.0, express@npm:^4.22.0, express@npm:^4.22.1":
+"express@npm:^4.17.1, express@npm:^4.22.0, express@npm:^4.22.1":
   version: 4.22.3
   resolution: "express@npm:4.22.3"
   dependencies:
@@ -24042,13 +23945,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"kafkajs@npm:^2.2.4":
-  version: 2.2.4
-  resolution: "kafkajs@npm:2.2.4"
-  checksum: 10c0/6eece1f682a257955f647b6142430e87681d11bf01e9ebe0a73b4bc0653b8f970c48ba72a3b25fdbb4205cfbb36e5ef93d954b8f8c5f7767ae2b4693bdec9d88
-  languageName: node
-  linkType: hard
-
 "keyv@npm:^4.0.0, keyv@npm:^4.5.3":
   version: 4.5.4
   resolution: "keyv@npm:4.5.4"
@@ -24088,7 +23984,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"knex@npm:3, knex@npm:^3.0.0, knex@npm:^3.1.0":
+"knex@npm:3, knex@npm:^3.0.0":
   version: 3.3.0
   resolution: "knex@npm:3.3.0"
   dependencies:
@@ -26271,16 +26167,6 @@ __metadata:
   version: 2.0.70
   resolution: "node-releases@npm:2.0.70"
   checksum: 10c0/54d21b25ebbca612597d79a20d720b3b09717e9364e363532885813b7c977d496e68adc29d29247bc5eb10103cc20b7f632b7ecfed4abb95b27834ab391de3ed
-  languageName: node
-  linkType: hard
-
-"node-sql-parser@npm:^5.4.0":
-  version: 5.4.0
-  resolution: "node-sql-parser@npm:5.4.0"
-  dependencies:
-    "@types/pegjs": "npm:^0.10.0"
-    big-integer: "npm:^1.6.48"
-  checksum: 10c0/fb62be3f5b960e3ce41440e6f2b4060f0f0df7b3734f7aefe169d245fc250773a43d49c811e0dda9b7e24e44ace54df6765be0cf4d7dad4eb9e6855eeef63b8e
   languageName: node
   linkType: hard
 
