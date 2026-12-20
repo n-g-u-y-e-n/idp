@@ -9,6 +9,11 @@ backend:
       user: idp
       password: idp_local_dev_password
       database: backstage_idp
+    knexConfig:
+      pool:
+        min: 0
+        max: 5
+        idleTimeoutMillis: 300000
 
 portal:
   legacyReferenceUrl: http://localhost:3001/backstage

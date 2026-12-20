@@ -12,7 +12,7 @@ metadata:
     gitlab.com/project-slug: ${{ values.gitlabSlug | dump }}
     argocd/app-name: ${{ values.name }}-uat
     backstage.io/kubernetes-id: ${{ values.name | dump }}
-    idp.ocb.vn/architecture-layer: system-api
+    idp.internal/architecture-layer: system-api
 spec:
   type: service
   lifecycle: experimental

@@ -8,7 +8,7 @@ const PROD_PATTERNS = [
 
 /**
  * Checks whether an environment, cluster name, or URL targets production.
- * Per SRS NFR-SEC-021, runtime integrations must deny PROD access.
+ * Runtime integrations must deny production access.
  */
 export function isProdIdentifier(value: string): boolean {
   const normalized = value.trim();
@@ -25,7 +25,7 @@ export function assertNonProdTarget(
   if (isProdIdentifier(targetName)) {
     throw new IdpIntegrationError({
       code: 'POLICY_VIOLATION',
-      message: `Production target "${targetName}" is denied by SRS NFR-SEC-021 (${context})`,
+      message: `Production target "${targetName}" is blocked (${context})`,
       upstream: context,
       retryable: false,
     });

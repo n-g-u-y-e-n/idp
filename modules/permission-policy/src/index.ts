@@ -34,6 +34,9 @@ const AUTHENTICATED_READ_PERMISSIONS = new Set<string>([
   'ops.integrations.read',
   'ops.logs.read',
   'ops.redis.read',
+  'uat.k8s.read',
+  'user.connections.read',
+  'user.connections.write',
 ]);
 
 const LEAD_OR_ADMIN_PERMISSIONS = new Set<string>([
@@ -44,6 +47,7 @@ const LEAD_OR_ADMIN_PERMISSIONS = new Set<string>([
   'scaffolder.task.create',
   'scaffolder.task.cancel',
   'jenkins.execute',
+  'uat.k8s.claim',
 ]);
 
 const ADMIN_ONLY_PERMISSIONS = new Set<string>([

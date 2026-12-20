@@ -1,0 +1,300 @@
+# Simulated Argo CD Application CRDs & Istio VirtualService/Gateway CRDs
+# Apply AFTER deployment/k8s/uat-sim-cluster.yaml (which registers the CRDs).
+---
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: uat-ingress-gateway
+  namespace: payment-uat
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 443
+        name: https
+        protocol: HTTPS
+      hosts:
+        - '*.uat.example.com'
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: payment-process-api-vs
+  namespace: payment-uat
+  labels:
+    backstage.io/kubernetes-id: payment-process-api
+spec:
+  hosts:
+    - payment-api.uat.example.com
+  gateways:
+    - uat-ingress-gateway
+  http:
+    - match:
+        - uri:
+            prefix: /v1/payments
+      route:
+        - destination:
+            host: payment-process-api.payment-uat.svc.cluster.local
+            port:
+              number: 8080
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: napas-qr-adapter-vs
+  namespace: payment-uat
+  labels:
+    backstage.io/kubernetes-id: napas-qr-adapter
+spec:
+  hosts:
+    - napas-qr.uat.example.com
+  gateways:
+    - uat-ingress-gateway
+  http:
+    - match:
+        - uri:
+            prefix: /v1/qr
+      route:
+        - destination:
+            host: napas-qr-adapter.payment-uat.svc.cluster.local
+            port:
+              number: 8080
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: mobile-bff-vs
+  namespace: channels-uat
+  labels:
+    backstage.io/kubernetes-id: mobile-bff
+spec:
+  hosts:
+    - mobile-bff.uat.example.com
+  gateways:
+    - payment-uat/uat-ingress-gateway
+  http:
+    - match:
+        - uri:
+            prefix: /api/mobile
+      route:
+        - destination:
+            host: mobile-bff.channels-uat.svc.cluster.local
+            port:
+              number: 8080
+---
+# Argo CD Application CRDs (in `argocd` namespace)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: payment-process-api-uat
+  namespace: argocd
+  labels:
+    app.kubernetes.io/instance: payment-process-api-uat
+    backstage.io/kubernetes-id: payment-process-api
+    idp.internal/environment: uat
+spec:
+  project: payment-platform
+  source:
+    repoURL: https://gitlab.example.com/platform/integration-middleware/payment/payment-process-api.git
+    targetRevision: uat
+    path: deploy/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: payment-uat
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+status:
+  sync:
+    status: Synced
+    revision: 8f31c9a2e410d20b77aa5e12b3091f9c88c4ab11
+  health:
+    status: Healthy
+  reconciledAt: '2026-12-20T06:20:00Z'
+  summary:
+    images:
+      - registry.example.com/payment/payment-process-api:2.14.3
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: core-payment-system-api-uat
+  namespace: argocd
+  labels:
+    app.kubernetes.io/instance: core-payment-system-api-uat
+    backstage.io/kubernetes-id: core-payment-system-api
+    idp.internal/environment: uat
+spec:
+  project: payment-platform
+  source:
+    repoURL: https://gitlab.example.com/platform/integration-middleware/atomic-layer/core-payment-system-api.git
+    targetRevision: uat
+    path: deploy/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: payment-uat
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+status:
+  sync:
+    status: Synced
+    revision: 4a12e8b19c0f332198de1120bb44fa091122cc33
+  health:
+    status: Healthy
+  reconciledAt: '2026-12-20T06:18:00Z'
+  summary:
+    images:
+      - registry.example.com/atomic/core-payment-system-api:1.9.1
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: napas-qr-adapter-uat
+  namespace: argocd
+  labels:
+    app.kubernetes.io/instance: napas-qr-adapter-uat
+    backstage.io/kubernetes-id: napas-qr-adapter
+    idp.internal/environment: uat
+spec:
+  project: payment-platform
+  source:
+    repoURL: https://gitlab.example.com/platform/integration-middleware/adapters/napas-qr-adapter.git
+    targetRevision: uat
+    path: helm/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: payment-uat
+status:
+  sync:
+    status: OutOfSync
+    revision: c910fa332b8e110445bb6677889900aabbccdd12
+  health:
+    status: Healthy
+  reconciledAt: '2026-12-20T06:10:00Z'
+  summary:
+    images:
+      - registry.example.com/adapters/napas-qr-adapter:3.2.0-rc4
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mobile-bff-uat
+  namespace: argocd
+  labels:
+    app.kubernetes.io/instance: mobile-bff-uat
+    backstage.io/kubernetes-id: mobile-bff
+    idp.internal/environment: uat
+spec:
+  project: digital-channels
+  source:
+    repoURL: https://gitlab.example.com/platform/integration-middleware/experience/mobile-bff.git
+    targetRevision: uat
+    path: k8s/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: channels-uat
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+status:
+  sync:
+    status: Synced
+    revision: 91cd44ab1029384756ff00112233445566778899
+  health:
+    status: Healthy
+  reconciledAt: '2026-12-20T06:22:00Z'
+  summary:
+    images:
+      - registry.example.com/experience/mobile-bff:4.8.0
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: customer-profile-process-api-uat
+  namespace: argocd
+  labels:
+    app.kubernetes.io/instance: customer-profile-process-api-uat
+    backstage.io/kubernetes-id: customer-profile-process-api
+    idp.internal/environment: uat
+spec:
+  project: digital-channels
+  source:
+    repoURL: https://gitlab.example.com/platform/integration-middleware/composite/customer-profile-process-api.git
+    targetRevision: uat
+    path: deploy/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: channels-uat
+status:
+  sync:
+    status: Synced
+    revision: 7b2291eeff00112233445566778899aabbccddee
+  health:
+    status: Healthy
+  reconciledAt: '2026-12-20T06:15:00Z'
+  summary:
+    images:
+      - registry.example.com/composite/customer-profile-process-api:2.3.5
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: t24-ledger-system-api-uat
+  namespace: argocd
+  labels:
+    app.kubernetes.io/instance: t24-ledger-system-api-uat
+    backstage.io/kubernetes-id: t24-ledger-system-api
+    idp.internal/environment: uat
+spec:
+  project: core-integration
+  source:
+    repoURL: https://gitlab.example.com/platform/integration-middleware/atomic-layer/t24-ledger-system-api.git
+    targetRevision: uat
+    path: deploy/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: integration-uat
+status:
+  sync:
+    status: OutOfSync
+    revision: 5e66778899aabbccddeeff001122334455667788
+  health:
+    status: Progressing
+  reconciledAt: '2026-12-20T06:05:00Z'
+  summary:
+    images:
+      - registry.example.com/atomic/t24-ledger-system-api:1.12.0
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: esb-notification-worker-uat
+  namespace: argocd
+  labels:
+    app.kubernetes.io/instance: esb-notification-worker-uat
+    backstage.io/kubernetes-id: esb-notification-worker
+    idp.internal/environment: uat
+spec:
+  project: core-integration
+  source:
+    repoURL: https://gitlab.example.com/platform/integration-middleware/vertx/esb-notification-worker.git
+    targetRevision: uat
+    path: deploy/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: integration-uat
+status:
+  sync:
+    status: Synced
+    revision: 1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e
+  health:
+    status: Healthy
+  reconciledAt: '2026-12-20T06:21:00Z'
+  summary:
+    images:
+      - registry.example.com/vertx/esb-notification-worker:1.5.2

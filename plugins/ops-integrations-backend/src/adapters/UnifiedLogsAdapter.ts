@@ -20,9 +20,8 @@ export interface UnifiedLogsAdapterOptions {
 const MAX_LOG_LIMIT = 200;
 
 /**
- * Unified non-prod log search adapter for Loki, Kibana/ESB, and Splunk (MTR/Omni).
- * Enforces SRS NFR-SEC-021 (non-prod only), FR-RT-045 (bounded limit <= 200),
- * and NFR-PER-011 (15s timeout).
+ * Unified non-prod log search adapter for Loki, Kibana, and Splunk.
+ * Enforces non-prod only targets, bounded limit <= 200, and 15s timeout.
  */
 export class UnifiedLogsAdapter implements IntegrationAdapter {
   readonly name = 'unified-logs';
@@ -56,7 +55,7 @@ export class UnifiedLogsAdapter implements IntegrationAdapter {
   }
 
   async searchLogs(query: LogSearchQuery): Promise<LogEntry[]> {
-    // Reject any prod target unconditionally (SRS NFR-SEC-021)
+    // Reject any prod target unconditionally
     assertNonProdTarget(query.environment, 'unified-logs');
     const safeLimit = Math.min(Math.max(query.limit ?? 50, 1), MAX_LOG_LIMIT);
 

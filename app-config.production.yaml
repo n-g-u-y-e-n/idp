@@ -19,12 +19,16 @@ backend:
       database: ${POSTGRES_DB:-backstage_idp}
       ssl:
         rejectUnauthorized: true
+    knexConfig:
+      pool:
+        min: 0
+        max: 5
+        idleTimeoutMillis: 300000
 
 auth:
   environment: production
-  ocb:
-    allowedDomains:
-      - ocb.com.vn
+  entra:
+    allowedDomains: []
     allowBootstrapWithoutCatalogUser: false
   providers:
     microsoft:
@@ -37,16 +41,16 @@ auth:
 catalog:
   providers:
     gitlab:
-      ocbIntegrationMiddleware:
-        host: ${GITLAB_HOST:-gitlab.ocb.vn}
-        group: ${GITLAB_ROOT_GROUP:-ocb/ocb-integration-middleware}
+      integrationMiddleware:
+        host: ${GITLAB_HOST:-gitlab.example.com}
+        group: ${GITLAB_ROOT_GROUP:-platform/integration-middleware}
         branch: ${GITLAB_DEFAULT_BRANCH:-uat}
         entityFilename: catalog-info.yaml
         schedule:
           frequency: { minutes: 30 }
           timeout: { minutes: 10 }
     microsoftGraphOrg:
-      ocbEntra:
+      entra:
         tenantId: ${AUTH_MICROSOFT_TENANT_ID}
         clientId: ${AUTH_MICROSOFT_CLIENT_ID}
         clientSecret: ${AUTH_MICROSOFT_CLIENT_SECRET}
@@ -61,7 +65,7 @@ kubernetes:
     - type: 'config'
       clusters:
         - url: ${UAT_K8S_API_URL}
-          name: ${UAT_K8S_CLUSTER_NAME:-ocb-uat-k8s}
+          name: ${UAT_K8S_CLUSTER_NAME:-uat-k8s}
           authProvider: 'serviceAccount'
           serviceAccountToken: ${UAT_K8S_READONLY_SA_TOKEN}
           skipTLSVerify: false
@@ -117,6 +121,6 @@ opsIntegrations:
     splunkUrl: ${UAT_SPLUNK_URL}
     splunkToken: ${UAT_SPLUNK_TOKEN}
   redis:
-    instanceName: ${UAT_REDIS_INSTANCE:-ocb-uat-redis}
+    instanceName: ${UAT_REDIS_INSTANCE:-uat-redis}
     environment: uat
 

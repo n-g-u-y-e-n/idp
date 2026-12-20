@@ -10,6 +10,15 @@ spec:
 apiVersion: backstage.io/v1alpha1
 kind: Domain
 metadata:
+  name: digital-channels
+  title: Digital Channels Domain
+  description: Customer-facing mobile, web BFF, and digital onboarding experiences.
+spec:
+  owner: group:default/architecture
+---
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
   name: core-integration
   title: Core Integration Domain
   description: Core banking (T24), ESB, Napas, and middleware integration services.
@@ -71,10 +80,134 @@ kind: Group
 metadata:
   name: payment-platform
   title: Payment Platform Squad
-  description: Owns Payment Hub, Payment Process APIs, and UAT payment workflows.
+  description: Owns Payment Hub, Payment Process APIs, Napas QR clearing, and UAT payment workflows.
+  annotations:
+    idp.internal/domain: payment
+    idp.internal/jira-project: PAY
+    idp.internal/gitlab-group: platform/integration-middleware/payment
 spec:
   type: squad
+  profile:
+    displayName: Payment Platform Squad
+    email: payment-squad@example.com
   children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: digital-channels-squad
+  title: Digital Channels Squad
+  description: Owns Mobile BFF, Digital Onboarding, and Customer Profile orchestration services.
+  annotations:
+    idp.internal/domain: digital-channels
+    idp.internal/jira-project: DIG
+    idp.internal/gitlab-group: platform/integration-middleware/experience
+spec:
+  type: squad
+  profile:
+    displayName: Digital Channels Squad
+    email: digital-channels-squad@example.com
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: core-integration-squad
+  title: Core Integration & ESB Squad
+  description: Owns T24 Ledger adapters, ESB notification workers, and Kafka event backbone integration.
+  annotations:
+    idp.internal/domain: core-integration
+    idp.internal/jira-project: INT
+    idp.internal/gitlab-group: platform/integration-middleware/atomic-layer
+spec:
+  type: squad
+  profile:
+    displayName: Core Integration & ESB Squad
+    email: integration-squad@example.com
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: superadmin
+  title: Platform Superadmin
+spec:
+  profile:
+    displayName: Platform Superadmin
+    email: superadmin@example.com
+  memberOf:
+    - idp-admins
+    - architecture
+    - tech-leads
+    - squad-leads
+    - idp-developers
+    - payment-platform
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: minh.nguyen
+  title: Minh Nguyen (Payment Squad Lead)
+spec:
+  profile:
+    displayName: Minh Nguyen
+    email: minh.nguyen@example.com
+  memberOf: [payment-platform, squad-leads, tech-leads, idp-developers]
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: linh.tran
+  title: Linh Tran (Senior Java Engineer)
+spec:
+  profile:
+    displayName: Linh Tran
+    email: linh.tran@example.com
+  memberOf: [payment-platform, idp-developers]
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: duc.pham
+  title: Duc Pham (Digital Channels Squad Lead)
+spec:
+  profile:
+    displayName: Duc Pham
+    email: duc.pham@example.com
+  memberOf: [digital-channels-squad, squad-leads, tech-leads, idp-developers]
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: anh.le
+  title: Anh Le (BFF Engineer)
+spec:
+  profile:
+    displayName: Anh Le
+    email: anh.le@example.com
+  memberOf: [digital-channels-squad, idp-developers]
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: huy.vo
+  title: Huy Vo (Core Integration Tech Lead)
+spec:
+  profile:
+    displayName: Huy Vo
+    email: huy.vo@example.com
+  memberOf: [core-integration-squad, tech-leads, squad-leads, idp-developers]
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: thao.hoang
+  title: Thao Hoang (Enterprise Architect)
+spec:
+  profile:
+    displayName: Thao Hoang
+    email: thao.hoang@example.com
+  memberOf: [architecture, idp-admins, core-integration-squad, idp-developers]
 ---
 apiVersion: backstage.io/v1alpha1
 kind: User
@@ -84,5 +217,5 @@ metadata:
 spec:
   profile:
     displayName: Local Dev User
-    email: dev@ocb.com.vn
+    email: dev@example.com
   memberOf: [idp-developers, tech-leads, idp-admins, payment-platform]

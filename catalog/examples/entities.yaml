@@ -13,23 +13,23 @@ kind: Component
 metadata:
   name: payment-process-api
   title: Payment Process API
-  description: Payment business orchestration microservice (SRS Section 20 reference entity).
+  description: Payment business orchestration microservice.
   tags:
     - java
     - spring-boot
     - process-api
     - uat
   annotations:
-    gitlab.com/project-slug: ocb/ocb-integration-middleware/payment/payment-process-api
+    gitlab.com/project-slug: platform/integration-middleware/payment/payment-process-api
     argocd/app-name: payment-process-api-uat
     backstage.io/kubernetes-id: payment-process-api
     backstage.io/kubernetes-namespace: payment-uat
     jenkins.io/job-full-name: payment/payment-process-api
     grafana/dashboard-selector: "tags @> 'payment-process-api'"
     vault.io/secrets-path: uat/payment/payment-process-api
-    idp.ocb.vn/architecture-layer: process-api
-    idp.ocb.vn/criticality: tier-1
-    idp.ocb.vn/data-classification: confidential
+    idp.internal/architecture-layer: process-api
+    idp.internal/criticality: tier-1
+    idp.internal/data-classification: confidential
 spec:
   type: service
   lifecycle: production
@@ -55,15 +55,15 @@ metadata:
     - system-api
     - uat
   annotations:
-    gitlab.com/project-slug: ocb/ocb-integration-middleware/atomic-layer/core-payment-system-api
+    gitlab.com/project-slug: platform/integration-middleware/atomic-layer/core-payment-system-api
     argocd/app-name: core-payment-system-api-uat
     backstage.io/kubernetes-id: core-payment-system-api
     backstage.io/kubernetes-namespace: payment-uat
     jenkins.io/job-full-name: atomic-layer/core-payment-system-api
     vault.io/secrets-path: uat/atomic/core-payment-system-api
-    idp.ocb.vn/architecture-layer: system-api
-    idp.ocb.vn/criticality: tier-1
-    idp.ocb.vn/data-classification: confidential
+    idp.internal/architecture-layer: system-api
+    idp.internal/criticality: tier-1
+    idp.internal/data-classification: confidential
 spec:
   type: service
   lifecycle: production

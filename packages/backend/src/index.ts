@@ -1,4 +1,8 @@
 import { createBackend } from '@backstage/backend-defaults';
+import {
+  coreServices,
+  createBackendFeatureLoader,
+} from '@backstage/backend-plugin-api';
 
 const backend = createBackend();
 
@@ -6,9 +10,10 @@ const backend = createBackend();
 backend.add(import('@backstage/plugin-app-backend'));
 backend.add(import('@backstage/plugin-proxy-backend'));
 
-// Authentication: Entra SSO (@ocb.com.vn) + dev-only guest provider for local verification
+// Authentication: Microsoft Entra SSO + Superadmin credentials + dev-only guest provider
 backend.add(import('@backstage/plugin-auth-backend'));
-backend.add(import('@internal/module-auth-microsoft-ocb'));
+backend.add(import('@internal/module-auth-microsoft-entra'));
+backend.add(import('@internal/module-auth-superadmin'));
 if (process.env.NODE_ENV !== 'production') {
   backend.add(import('@backstage/plugin-auth-backend-module-guest-provider'));
 }
@@ -17,10 +22,11 @@ if (process.env.NODE_ENV !== 'production') {
 backend.add(import('@backstage/plugin-permission-backend'));
 backend.add(import('@internal/module-permission-policy'));
 
-// Real Software Catalog + Official GitLab, MSGraph, Scaffolder & Logging modules
+// Real Software Catalog + Official GitLab, MSGraph, Stage 1 UAT K8s Brownfield, Scaffolder & Logging modules
 backend.add(import('@backstage/plugin-catalog-backend'));
 backend.add(import('@backstage/plugin-catalog-backend-module-gitlab'));
 backend.add(import('@backstage/plugin-catalog-backend-module-msgraph'));
+backend.add(import('@internal/module-catalog-backend-module-uat-k8s-brownfield'));
 backend.add(
   import('@backstage/plugin-catalog-backend-module-scaffolder-entity-model'),
 );
@@ -49,14 +55,34 @@ backend.add(import('@backstage/plugin-search-backend-module-pg'));
 backend.add(import('@backstage/plugin-search-backend-module-catalog'));
 backend.add(import('@backstage/plugin-search-backend-module-techdocs'));
 
-// User settings, notifications, signals, MCP actions & community MCP Chat
+// User settings, notifications, signals, MCP actions & optional community MCP Chat
 backend.add(import('@backstage/plugin-user-settings-backend'));
 backend.add(import('@backstage/plugin-notifications-backend'));
 backend.add(import('@backstage/plugin-signals-backend'));
 backend.add(import('@backstage/plugin-mcp-actions-backend'));
-backend.add(import('@backstage-community/plugin-mcp-chat-backend'));
+backend.add(
+  createBackendFeatureLoader({
+    deps: {
+      config: coreServices.rootConfig,
+      logger: coreServices.rootLogger,
+    },
+    *loader({ config, logger }) {
+      const providers =
+        config.getOptionalConfigArray('mcpChat.providers') ?? [];
+      if (providers.length === 0) {
+        logger.info(
+          'Skipping mcp-chat backend plugin: no providers configured in mcpChat.providers',
+        );
+        return;
+      }
+      yield import('@backstage-community/plugin-mcp-chat-backend');
+    },
+  }),
+);
 
-// Isolated OCB Ops Integrations (DefectDojo, Jira/LinearB DORA, Unified Non-Prod Logs, Redis)
+// Ops Integrations, UAT K8s/Argo CD Explorer & Per-User Connections
 backend.add(import('@internal/plugin-ops-integrations-backend'));
+backend.add(import('@internal/plugin-uat-k8s-ops-backend'));
+backend.add(import('@internal/plugin-user-connections-backend'));
 
 backend.start();

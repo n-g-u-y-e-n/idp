@@ -47,14 +47,14 @@ describe('ops-integrations-backend adapters', () => {
       () =>
         new RedisMetricsAdapter({
           mode: 'fixture',
-          instanceName: 'ocb-prod-redis',
+          instanceName: 'app-prod-redis',
           environment: 'uat',
         }),
     ).toThrow(/Production target/);
 
     const redis = new RedisMetricsAdapter({
       mode: 'fixture',
-      instanceName: 'ocb-uat-redis',
+      instanceName: 'app-uat-redis',
       environment: 'uat',
     });
     const health = await redis.getHealth();

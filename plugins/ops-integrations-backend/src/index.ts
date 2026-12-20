@@ -76,7 +76,7 @@ export const opsIntegrationsPlugin = createBackendPlugin({
           mode,
           instanceName:
             config.getOptionalString('opsIntegrations.redis.instanceName') ??
-            'ocb-uat-redis',
+            'uat-redis',
           environment: redisEnv,
         });
 

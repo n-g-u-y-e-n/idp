@@ -5,10 +5,10 @@ import {
 
 describe('shared-types helpers', () => {
   it('canonicalizes multiple external system aliases into unified entities', () => {
-    expect(canonicalizeExternalSystem('https://esb-gateway.ocb.vn/soap').canonicalName).toBe('esb');
+    expect(canonicalizeExternalSystem('https://esb-gateway.example.com/soap').canonicalName).toBe('esb');
     expect(canonicalizeExternalSystem('ESB').title).toBe('ESB');
     expect(canonicalizeExternalSystem('t24-core-banking.internal').canonicalName).toBe('t24');
-    expect(canonicalizeExternalSystem('napas-ibft-gw.ocb.vn').canonicalName).toBe('napas');
+    expect(canonicalizeExternalSystem('napas-ibft-gw.example.com').canonicalName).toBe('napas');
     expect(canonicalizeExternalSystem('email.ap-southeast-1.amazonaws.com').canonicalName).toBe('aws-ses');
   });
 

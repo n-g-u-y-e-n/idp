@@ -12,8 +12,8 @@ metadata:
     gitlab.com/project-slug: ${{ values.gitlabSlug | dump }}
     argocd/app-name: ${{ values.name }}-uat
     backstage.io/kubernetes-id: ${{ values.name | dump }}
-    idp.ocb.vn/architecture-layer: process-api
-    idp.ocb.vn/criticality: ${{ values.criticality | dump }}
+    idp.internal/architecture-layer: process-api
+    idp.internal/criticality: ${{ values.criticality | dump }}
 spec:
   type: service
   lifecycle: experimental

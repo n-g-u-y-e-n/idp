@@ -3,7 +3,7 @@ kind: Template
 metadata:
   name: golden-path-system-api
   title: Golden Path — System API Adapter (Java 21 / Spring Boot)
-  description: Scaffolds a compliant System API adapter (T24/ESB/Napas) with catalog-info.yaml, OpenAPI contract, and GitLab CI (SRS FR-DEL-013).
+  description: Scaffolds a System API adapter with catalog metadata, OpenAPI contract, and GitLab CI.
   tags:
     - java-21
     - spring-boot
@@ -45,7 +45,7 @@ spec:
         gitlabGroup:
           title: Target GitLab Group/Subgroup
           type: string
-          default: ocb/ocb-integration-middleware/atomic-layer
+          default: platform/integration-middleware/atomic-layer
   steps:
     - id: fetch-skeleton
       name: Render System API Skeleton
@@ -62,7 +62,7 @@ spec:
       name: Create GitLab Repository
       action: publish:gitlab
       input:
-        repoUrl: gitlab.ocb.vn?owner=${{ parameters.gitlabGroup }}&repo=${{ parameters.name }}
+        repoUrl: gitlab.example.com?owner=${{ parameters.gitlabGroup }}&repo=${{ parameters.name }}
         defaultBranch: main
         repoVisibility: internal
     - id: register-catalog

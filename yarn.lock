@@ -6810,15 +6810,42 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@internal/module-auth-microsoft-ocb@npm:0.1.0, @internal/module-auth-microsoft-ocb@workspace:modules/auth-microsoft-ocb":
+"@internal/module-auth-microsoft-entra@npm:0.1.0, @internal/module-auth-microsoft-entra@workspace:modules/auth-microsoft-entra":
   version: 0.0.0-use.local
-  resolution: "@internal/module-auth-microsoft-ocb@workspace:modules/auth-microsoft-ocb"
+  resolution: "@internal/module-auth-microsoft-entra@workspace:modules/auth-microsoft-entra"
   dependencies:
     "@backstage/backend-plugin-api": "npm:^1.12.1"
     "@backstage/catalog-model": "npm:^1.10.4"
     "@backstage/cli": "npm:^0.37.0"
     "@backstage/plugin-auth-backend-module-microsoft-provider": "npm:^0.3.22"
     "@backstage/plugin-auth-node": "npm:^0.8.0"
+  languageName: unknown
+  linkType: soft
+
+"@internal/module-auth-superadmin@npm:0.1.0, @internal/module-auth-superadmin@workspace:modules/auth-superadmin":
+  version: 0.0.0-use.local
+  resolution: "@internal/module-auth-superadmin@workspace:modules/auth-superadmin"
+  dependencies:
+    "@backstage/backend-plugin-api": "npm:^1.12.1"
+    "@backstage/catalog-model": "npm:^1.10.4"
+    "@backstage/cli": "npm:^0.37.0"
+    "@backstage/errors": "npm:^1.4.1"
+    "@backstage/plugin-auth-node": "npm:^0.8.0"
+  languageName: unknown
+  linkType: soft
+
+"@internal/module-catalog-backend-module-uat-k8s-brownfield@npm:0.1.0, @internal/module-catalog-backend-module-uat-k8s-brownfield@workspace:modules/catalog-backend-module-uat-k8s-brownfield":
+  version: 0.0.0-use.local
+  resolution: "@internal/module-catalog-backend-module-uat-k8s-brownfield@workspace:modules/catalog-backend-module-uat-k8s-brownfield"
+  dependencies:
+    "@backstage/backend-plugin-api": "npm:^1.12.1"
+    "@backstage/catalog-client": "npm:^1.16.5"
+    "@backstage/catalog-model": "npm:^1.10.4"
+    "@backstage/cli": "npm:^0.37.0"
+    "@backstage/config": "npm:^1.3.12"
+    "@backstage/plugin-catalog-node": "npm:^4.0.0"
+    "@internal/integration-core": "npm:0.1.0"
+    "@internal/shared-types": "npm:0.1.0"
   languageName: unknown
   linkType: soft
 
@@ -6882,6 +6909,96 @@ __metadata:
     react: ^18.0.2
     react-dom: ^18.0.2
     react-router-dom: ^6.30.2
+  languageName: unknown
+  linkType: soft
+
+"@internal/plugin-squad-hub@npm:0.1.0, @internal/plugin-squad-hub@workspace:plugins/squad-hub":
+  version: 0.0.0-use.local
+  resolution: "@internal/plugin-squad-hub@workspace:plugins/squad-hub"
+  dependencies:
+    "@backstage/catalog-model": "npm:^1.10.4"
+    "@backstage/cli": "npm:^0.37.0"
+    "@backstage/core-components": "npm:^0.18.17"
+    "@backstage/frontend-plugin-api": "npm:^1.1.0"
+    "@backstage/plugin-catalog-react": "npm:^4.1.0"
+    "@internal/plugin-ops-integrations": "npm:0.1.0"
+    "@internal/plugin-uat-k8s-ops": "npm:0.1.0"
+    "@material-ui/core": "npm:^4.12.2"
+    "@material-ui/icons": "npm:^4.9.1"
+  peerDependencies:
+    react: ^18.0.2
+    react-dom: ^18.0.2
+    react-router-dom: ^6.30.2
+  languageName: unknown
+  linkType: soft
+
+"@internal/plugin-uat-k8s-ops-backend@npm:0.1.0, @internal/plugin-uat-k8s-ops-backend@workspace:plugins/uat-k8s-ops-backend":
+  version: 0.0.0-use.local
+  resolution: "@internal/plugin-uat-k8s-ops-backend@workspace:plugins/uat-k8s-ops-backend"
+  dependencies:
+    "@backstage/backend-plugin-api": "npm:^1.12.1"
+    "@backstage/catalog-client": "npm:^1.16.5"
+    "@backstage/cli": "npm:^0.37.0"
+    "@backstage/errors": "npm:^1.4.1"
+    "@backstage/plugin-permission-common": "npm:^0.9.14"
+    "@internal/audit-client": "npm:0.1.0"
+    "@internal/integration-core": "npm:0.1.0"
+    "@internal/shared-types": "npm:0.1.0"
+    "@types/express": "npm:^4.17.21"
+    express: "npm:^4.21.0"
+    express-promise-router: "npm:^4.1.1"
+    knex: "npm:^3.1.0"
+    zod: "npm:^4.0.0"
+  languageName: unknown
+  linkType: soft
+
+"@internal/plugin-uat-k8s-ops@npm:0.1.0, @internal/plugin-uat-k8s-ops@workspace:plugins/uat-k8s-ops":
+  version: 0.0.0-use.local
+  resolution: "@internal/plugin-uat-k8s-ops@workspace:plugins/uat-k8s-ops"
+  dependencies:
+    "@backstage/cli": "npm:^0.37.0"
+    "@backstage/core-components": "npm:^0.18.17"
+    "@backstage/frontend-plugin-api": "npm:^1.1.0"
+    "@material-ui/core": "npm:^4.12.2"
+    "@material-ui/icons": "npm:^4.9.1"
+  peerDependencies:
+    react: ^18.0.2
+    react-dom: ^18.0.2
+    react-router-dom: ^6.30.2
+  languageName: unknown
+  linkType: soft
+
+"@internal/plugin-user-connections-backend@npm:0.1.0, @internal/plugin-user-connections-backend@workspace:plugins/user-connections-backend":
+  version: 0.0.0-use.local
+  resolution: "@internal/plugin-user-connections-backend@workspace:plugins/user-connections-backend"
+  dependencies:
+    "@backstage/backend-plugin-api": "npm:^1.12.1"
+    "@backstage/cli": "npm:^0.37.0"
+    "@backstage/errors": "npm:^1.4.1"
+    "@backstage/plugin-permission-common": "npm:^0.9.14"
+    "@internal/audit-client": "npm:0.1.0"
+    "@internal/shared-types": "npm:0.1.0"
+    "@types/express": "npm:^4.17.21"
+    express: "npm:^4.21.0"
+    express-promise-router: "npm:^4.1.1"
+    knex: "npm:^3.1.0"
+    zod: "npm:^4.0.0"
+  languageName: unknown
+  linkType: soft
+
+"@internal/plugin-user-connections@npm:0.1.0, @internal/plugin-user-connections@workspace:plugins/user-connections":
+  version: 0.0.0-use.local
+  resolution: "@internal/plugin-user-connections@workspace:plugins/user-connections"
+  dependencies:
+    "@backstage/cli": "npm:^0.37.0"
+    "@backstage/core-components": "npm:^0.18.17"
+    "@backstage/frontend-plugin-api": "npm:^1.1.0"
+    "@internal/shared-types": "npm:0.1.0"
+    "@material-ui/core": "npm:^4.12.2"
+    "@material-ui/icons": "npm:^4.9.1"
+  peerDependencies:
+    react: ^18.0.2
+    react-dom: ^18.0.2
   languageName: unknown
   linkType: soft
 
@@ -15581,6 +15698,9 @@ __metadata:
     "@backstage/ui": "npm:^0.20.1"
     "@internal/plugin-dev-toolbox": "npm:0.1.0"
     "@internal/plugin-ops-integrations": "npm:0.1.0"
+    "@internal/plugin-squad-hub": "npm:0.1.0"
+    "@internal/plugin-uat-k8s-ops": "npm:0.1.0"
+    "@internal/plugin-user-connections": "npm:0.1.0"
     "@material-ui/core": "npm:^4.12.2"
     "@material-ui/icons": "npm:^4.9.1"
     "@playwright/test": "npm:^1.32.3"
@@ -16242,9 +16362,13 @@ __metadata:
     "@backstage/plugin-signals-backend": "npm:^0.3.22"
     "@backstage/plugin-techdocs-backend": "npm:^2.5.0"
     "@backstage/plugin-user-settings-backend": "npm:^0.4.10"
-    "@internal/module-auth-microsoft-ocb": "npm:0.1.0"
+    "@internal/module-auth-microsoft-entra": "npm:0.1.0"
+    "@internal/module-auth-superadmin": "npm:0.1.0"
+    "@internal/module-catalog-backend-module-uat-k8s-brownfield": "npm:0.1.0"
     "@internal/module-permission-policy": "npm:0.1.0"
     "@internal/plugin-ops-integrations-backend": "npm:0.1.0"
+    "@internal/plugin-uat-k8s-ops-backend": "npm:0.1.0"
+    "@internal/plugin-user-connections-backend": "npm:0.1.0"
     app: "npm:0.0.0"
     better-sqlite3: "npm:^12.0.0"
     node-gyp: "npm:^10.0.0"

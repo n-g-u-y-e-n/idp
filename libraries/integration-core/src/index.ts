@@ -3,3 +3,4 @@ export * from './errors';
 export * from './nonProdGuard';
 export * from './secretRedactor';
 export * from './resilience';
+export * from './k8sClient';

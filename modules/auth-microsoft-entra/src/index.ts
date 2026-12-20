@@ -16,18 +16,18 @@ import {
   AuthResolverContext,
 } from '@backstage/plugin-auth-node';
 
-export interface OcbMicrosoftResolverOptions {
+export interface MicrosoftEntraResolverOptions {
   allowedDomains: string[];
   allowBootstrapWithoutCatalogUser: boolean;
   defaultBootstrapGroups: string[];
 }
 
-export function createOcbMicrosoftSignInResolver(
-  options: OcbMicrosoftResolverOptions,
+export function createMicrosoftEntraSignInResolver(
+  options: MicrosoftEntraResolverOptions,
 ) {
-  const normalizedDomains = options.allowedDomains.map(d =>
-    d.trim().toLowerCase(),
-  );
+  const normalizedDomains = options.allowedDomains
+    .map(d => d.trim().toLowerCase())
+    .filter(Boolean);
 
   return async (
     info: SignInInfo<OAuthAuthenticatorResult<PassportProfile>>,
@@ -41,7 +41,11 @@ export function createOcbMicrosoftSignInResolver(
     }
 
     const [localPart, domain] = email.split('@');
-    if (!localPart || !domain || !normalizedDomains.includes(domain)) {
+    if (
+      !localPart ||
+      !domain ||
+      (normalizedDomains.length > 0 && !normalizedDomains.includes(domain))
+    ) {
       throw new Error(
         `Entra SSO sign-in denied: email domain "${domain ?? 'unknown'}" is not in allowed domains [${normalizedDomains.join(', ')}]`,
       );
@@ -84,9 +88,9 @@ export function createOcbMicrosoftSignInResolver(
   };
 }
 
-export const authModuleMicrosoftOcb = createBackendModule({
+export const authModuleMicrosoftEntra = createBackendModule({
   pluginId: 'auth',
-  moduleId: 'microsoft-ocb',
+  moduleId: 'microsoft-entra',
   register(reg) {
     reg.registerInit({
       deps: {
@@ -95,26 +99,27 @@ export const authModuleMicrosoftOcb = createBackendModule({
         logger: coreServices.logger,
       },
       async init({ providers, config, logger }) {
-        const allowedDomains = config.getOptionalStringArray(
-          'auth.ocb.allowedDomains',
-        ) ?? ['ocb.com.vn'];
+        const allowedDomains =
+          config.getOptionalStringArray('auth.entra.allowedDomains') ?? [];
         const allowBootstrapWithoutCatalogUser =
           config.getOptionalBoolean(
-            'auth.ocb.allowBootstrapWithoutCatalogUser',
+            'auth.entra.allowBootstrapWithoutCatalogUser',
           ) ?? false;
         const defaultBootstrapGroups =
-          config.getOptionalStringArray('auth.ocb.defaultBootstrapGroups') ??
+          config.getOptionalStringArray('auth.entra.defaultBootstrapGroups') ??
           [];
 
         logger.info(
-          `Registering Microsoft Entra SSO provider for domains: ${allowedDomains.join(', ')}`,
+          allowedDomains.length > 0
+            ? `Registering Microsoft Entra SSO provider for domains: ${allowedDomains.join(', ')}`
+            : 'Registering Microsoft Entra SSO provider (all tenant domains allowed)',
         );
 
         providers.registerProvider({
           providerId: 'microsoft',
           factory: createOAuthProviderFactory({
             authenticator: microsoftAuthenticator,
-            signInResolver: createOcbMicrosoftSignInResolver({
+            signInResolver: createMicrosoftEntraSignInResolver({
               allowedDomains,
               allowBootstrapWithoutCatalogUser,
               defaultBootstrapGroups,
@@ -126,4 +131,4 @@ export const authModuleMicrosoftOcb = createBackendModule({
   },
 });
 
-export default authModuleMicrosoftOcb;
+export default authModuleMicrosoftEntra;

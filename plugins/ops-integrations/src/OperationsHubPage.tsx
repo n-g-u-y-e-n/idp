@@ -19,7 +19,7 @@ import {
   TextField,
   Typography,
 } from '@material-ui/core';
-import { Content, Header, HeaderLabel, Page, Progress } from '@backstage/core-components';
+import { Content, Header, Page, Progress } from '@backstage/core-components';
 import { useApi } from '@backstage/frontend-plugin-api';
 import { NonProdEnvironment } from '@internal/shared-types';
 import {
@@ -94,12 +94,9 @@ export const OperationsHubPage = () => {
   return (
     <Page themeId="tool">
       <Header
-        title="Platform Operations & Delivery Hub"
-        subtitle="DefectDojo · Jira & LinearB DORA · Unified Non-Prod Logs (Loki/Kibana/Splunk) · Redis"
-      >
-        <HeaderLabel label="Runtime Policy" value="Non-Prod Only (PROD Denied)" />
-        <HeaderLabel label="Auth" value="Backstage Default-Deny RBAC" />
-      </Header>
+        title="Operations"
+        subtitle="DORA metrics, security findings, logs, and Redis"
+      />
 
       <Content>
         {loading && <Progress />}
@@ -118,10 +115,10 @@ export const OperationsHubPage = () => {
           textColor="primary"
           style={{ marginBottom: 16 }}
         >
-          <Tab label="Jira & LinearB DORA" />
-          <Tab label="DefectDojo Security" />
-          <Tab label="Unified Non-Prod Logs" />
-          <Tab label="Redis Health" />
+          <Tab label="DORA & Jira" />
+          <Tab label="Security" />
+          <Tab label="Logs" />
+          <Tab label="Redis" />
         </Tabs>
 
         {tab === 0 && dora && (
@@ -140,7 +137,7 @@ export const OperationsHubPage = () => {
                         {card.value}
                       </Typography>
                       <Typography variant="caption" color="textSecondary">
-                        {card.label} (Team-level · {dora.scope})
+                        {card.label}
                       </Typography>
                     </CardContent>
                   </Card>
@@ -206,7 +203,7 @@ export const OperationsHubPage = () => {
 
             <Paper variant="outlined" style={{ padding: 16 }}>
               <Typography variant="h6" gutterBottom>
-                Active DefectDojo Findings
+                Findings
               </Typography>
               <Table size="small">
                 <TableHead>
@@ -250,8 +247,8 @@ export const OperationsHubPage = () => {
                 }
               >
                 <MenuItem value="loki">Loki</MenuItem>
-                <MenuItem value="kibana-esb">Kibana (ESB)</MenuItem>
-                <MenuItem value="splunk">Splunk (MTR/Omni)</MenuItem>
+                <MenuItem value="kibana-esb">Kibana</MenuItem>
+                <MenuItem value="splunk">Splunk</MenuItem>
               </Select>
               <Select
                 variant="outlined"
@@ -278,7 +275,7 @@ export const OperationsHubPage = () => {
                 onChange={e => setLogCorrelationId(e.target.value)}
               />
               <Button variant="contained" color="primary" onClick={handleLogSearch}>
-                Search Logs
+                Search
               </Button>
             </Box>
 
@@ -310,10 +307,7 @@ export const OperationsHubPage = () => {
         {tab === 3 && redis && (
           <Paper variant="outlined" style={{ padding: 16 }}>
             <Typography variant="h6" gutterBottom>
-              Redis Instance Health — {redis.instance} ({redis.environment.toUpperCase()})
-            </Typography>
-            <Typography variant="caption" color="textSecondary" paragraph>
-              Read-only telemetry (SRS FR-RT-071/072: KEYS * and FLUSHALL/FLUSHDB disabled).
+              {redis.instance} ({redis.environment.toUpperCase()})
             </Typography>
             <Grid container spacing={2}>
               {[

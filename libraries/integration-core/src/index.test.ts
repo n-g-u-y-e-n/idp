@@ -11,27 +11,27 @@ import {
 } from './index';
 
 describe('integration-core', () => {
-  describe('NonProdGuard (SRS NFR-SEC-021)', () => {
+  describe('NonProdGuard', () => {
     it('identifies production identifiers accurately', () => {
       expect(isProdIdentifier('aks-sea-pta-prd-01')).toBe(true);
-      expect(isProdIdentifier('ocb-prod-k8s')).toBe(true);
+      expect(isProdIdentifier('app-prod-k8s')).toBe(true);
       expect(isProdIdentifier('production')).toBe(true);
-      expect(isProdIdentifier('ocb-uat-k8s')).toBe(false);
+      expect(isProdIdentifier('app-uat-k8s')).toBe(false);
       expect(isProdIdentifier('sit-payment')).toBe(false);
       expect(isProdIdentifier('dev-cluster')).toBe(false);
     });
 
     it('throws POLICY_VIOLATION for production targets', () => {
       expect(() =>
-        assertNonProdTarget('ocb-prd-cluster', 'uat-k8s'),
+        assertNonProdTarget('app-prd-cluster', 'uat-k8s'),
       ).toThrow(IdpIntegrationError);
       expect(() =>
-        assertNonProdTarget('ocb-uat-cluster', 'uat-k8s'),
+        assertNonProdTarget('app-uat-cluster', 'uat-k8s'),
       ).not.toThrow();
     });
   });
 
-  describe('SecretRedactor (SRS NFR-SEC-009 / FR-RT-017)', () => {
+  describe('SecretRedactor', () => {
     it('redacts sensitive keys and inline credentials in URLs', () => {
       const redacted = redactRecord({
         'spring.datasource.url': 'postgresql://appuser:s3cr3t@db.uat.internal:5432/billing',
@@ -46,7 +46,7 @@ describe('integration-core', () => {
         `postgresql://appuser:${REDACTED_VALUE}@db.uat.internal:5432/billing`,
       );
       expect(redacted['kafka.bootstrap.servers']).toBe('kafka-uat-01:9092');
-      expect(redactUrl('https://user:pass@gitlab.ocb.vn/repo.git')).toContain(
+      expect(redactUrl('https://user:pass@gitlab.example.com/repo.git')).toContain(
         REDACTED_VALUE,
       );
     });

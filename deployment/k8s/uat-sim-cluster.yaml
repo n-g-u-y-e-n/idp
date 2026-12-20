@@ -1,0 +1,721 @@
+# Simulated UAT Kubernetes cluster workloads, Services, ConfigMaps,
+# Argo CD Application CRDs, and Istio VirtualService CRDs for local K8s (OrbStack/Docker Desktop/k3d).
+#
+# Usage:
+#   kubectl apply -f deployment/k8s/uat-readonly-rbac.yaml
+#   kubectl apply -f deployment/k8s/uat-sim-cluster.yaml
+#
+# NOTE: Includes both governed services (matching catalog/examples/entities.yaml)
+# and brownfield UAT services (auto-discovered as `observed` by Stage 1 discovery).
+---
+# 1. Persistent read-only ServiceAccount token secret (for local Backstage dev)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: backstage-idp-uat-readonly-token
+  namespace: idp-system
+  annotations:
+    kubernetes.io/service-account.name: backstage-idp-uat-readonly
+type: kubernetes.io/service-account-token
+---
+# 2. Minimal CRDs so live K8s CRD queries (Argo CD Applications & Istio networking) work locally
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: applications.argoproj.io
+spec:
+  group: argoproj.io
+  names:
+    kind: Application
+    listKind: ApplicationList
+    plural: applications
+    singular: application
+    shortNames:
+      - app
+      - apps
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: virtualservices.networking.istio.io
+spec:
+  group: networking.istio.io
+  names:
+    kind: VirtualService
+    listKind: VirtualServiceList
+    plural: virtualservices
+    singular: virtualservice
+    shortNames:
+      - vs
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: gateways.networking.istio.io
+spec:
+  group: networking.istio.io
+  names:
+    kind: Gateway
+    listKind: GatewayList
+    plural: gateways
+    singular: gateway
+    shortNames:
+      - gw
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: destinationrules.networking.istio.io
+spec:
+  group: networking.istio.io
+  names:
+    kind: DestinationRule
+    listKind: DestinationRuleList
+    plural: destinationrules
+    singular: destinationrule
+    shortNames:
+      - dr
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: authorizationpolicies.security.istio.io
+spec:
+  group: security.istio.io
+  names:
+    kind: AuthorizationPolicy
+    listKind: AuthorizationPolicyList
+    plural: authorizationpolicies
+    singular: authorizationpolicy
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+---
+# 3. Simulated UAT Namespaces
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+  labels:
+    idp.internal/environment: uat
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: payment-uat
+  labels:
+    idp.internal/environment: uat
+    idp.internal/domain: payment
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: channels-uat
+  labels:
+    idp.internal/environment: uat
+    idp.internal/domain: digital-channels
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: integration-uat
+  labels:
+    idp.internal/environment: uat
+    idp.internal/domain: core-integration
+---
+# ============================================================================
+# NAMESPACE: payment-uat
+# ============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payment-process-api-config
+  namespace: payment-uat
+  labels:
+    app: payment-process-api
+    backstage.io/kubernetes-id: payment-process-api
+data:
+  SPRING_PROFILES_ACTIVE: uat
+  KAFKA_BOOTSTRAP_SERVERS: kafka-uat.example.com:9092
+  KAFKA_TOPIC_PAYMENTS: platform.payment.transactions.v1
+  DB_POSTGRES_HOST: idp-postgres.idp-system.svc.cluster.local:5432
+  DOWNSTREAM_CORE_PAYMENT_URL: http://core-payment-system-api.payment-uat.svc.cluster.local:8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-process-api
+  namespace: payment-uat
+  labels:
+    app: payment-process-api
+    backstage.io/kubernetes-id: payment-process-api
+    app.kubernetes.io/part-of: payment-hub
+    app.kubernetes.io/version: 2.14.3
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: process-api
+  annotations:
+    argocd/app-name: payment-process-api-uat
+    gitlab.com/project-slug: platform/integration-middleware/payment/payment-process-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: payment-process-api
+  template:
+    metadata:
+      labels:
+        app: payment-process-api
+        backstage.io/kubernetes-id: payment-process-api
+    spec:
+      containers:
+        - name: payment-process-api
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: payment-process-api-config
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-process-api
+  namespace: payment-uat
+  labels:
+    app: payment-process-api
+    backstage.io/kubernetes-id: payment-process-api
+spec:
+  selector:
+    app: payment-process-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 80
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: core-payment-system-api-config
+  namespace: payment-uat
+  labels:
+    app: core-payment-system-api
+    backstage.io/kubernetes-id: core-payment-system-api
+data:
+  SPRING_PROFILES_ACTIVE: uat
+  T24_CORE_URL: https://t24-uat.example.com/api/ledger
+  NAPAS_GATEWAY_URL: https://napas-uat.example.com/v2/clearing
+  KAFKA_TOPIC_LEDGER: platform.ledger.postings.v1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-payment-system-api
+  namespace: payment-uat
+  labels:
+    app: core-payment-system-api
+    backstage.io/kubernetes-id: core-payment-system-api
+    app.kubernetes.io/part-of: payment-hub
+    app.kubernetes.io/version: 1.9.1
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: system-api
+  annotations:
+    argocd/app-name: core-payment-system-api-uat
+    gitlab.com/project-slug: platform/integration-middleware/atomic-layer/core-payment-system-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: core-payment-system-api
+  template:
+    metadata:
+      labels:
+        app: core-payment-system-api
+        backstage.io/kubernetes-id: core-payment-system-api
+    spec:
+      containers:
+        - name: core-payment-system-api
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: core-payment-system-api-config
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-payment-system-api
+  namespace: payment-uat
+  labels:
+    app: core-payment-system-api
+    backstage.io/kubernetes-id: core-payment-system-api
+spec:
+  selector:
+    app: core-payment-system-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 80
+---
+# Brownfield (Observed) service — no catalog-info.yaml in repo
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: napas-qr-adapter-config
+  namespace: payment-uat
+  labels:
+    app: napas-qr-adapter
+    backstage.io/kubernetes-id: napas-qr-adapter
+data:
+  SPRING_PROFILES_ACTIVE: uat
+  KAFKA_TOPIC_QR: platform.napas.qr.settlement.v1
+  ORACLE_SCHEMA: PAYMENT_CORE
+  EXTERNAL_ENDPOINT: https://napas-qr-uat.example.com
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: napas-qr-adapter
+  namespace: payment-uat
+  labels:
+    app: napas-qr-adapter
+    backstage.io/kubernetes-id: napas-qr-adapter
+    app.kubernetes.io/version: 3.2.0-rc4
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: adapter
+  annotations:
+    argocd/app-name: napas-qr-adapter-uat
+    gitlab.com/project-slug: platform/integration-middleware/adapters/napas-qr-adapter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: napas-qr-adapter
+  template:
+    metadata:
+      labels:
+        app: napas-qr-adapter
+        backstage.io/kubernetes-id: napas-qr-adapter
+    spec:
+      containers:
+        - name: napas-qr-adapter
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: napas-qr-adapter-config
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: napas-qr-adapter
+  namespace: payment-uat
+  labels:
+    app: napas-qr-adapter
+    backstage.io/kubernetes-id: napas-qr-adapter
+spec:
+  selector:
+    app: napas-qr-adapter
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 80
+---
+# ============================================================================
+# NAMESPACE: channels-uat (Brownfield services)
+# ============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mobile-bff-config
+  namespace: channels-uat
+  labels:
+    app: mobile-bff
+    backstage.io/kubernetes-id: mobile-bff
+data:
+  NODE_ENV: uat
+  PAYMENT_PROCESS_API_URL: http://payment-process-api.payment-uat.svc.cluster.local:8080
+  CUSTOMER_PROFILE_URL: http://customer-profile-process-api.channels-uat.svc.cluster.local:8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mobile-bff
+  namespace: channels-uat
+  labels:
+    app: mobile-bff
+    backstage.io/kubernetes-id: mobile-bff
+    app.kubernetes.io/version: 4.8.0
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: bff
+  annotations:
+    argocd/app-name: mobile-bff-uat
+    gitlab.com/project-slug: platform/integration-middleware/experience/mobile-bff
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: mobile-bff
+  template:
+    metadata:
+      labels:
+        app: mobile-bff
+        backstage.io/kubernetes-id: mobile-bff
+    spec:
+      containers:
+        - name: mobile-bff
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: mobile-bff-config
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mobile-bff
+  namespace: channels-uat
+  labels:
+    app: mobile-bff
+    backstage.io/kubernetes-id: mobile-bff
+spec:
+  selector:
+    app: mobile-bff
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 80
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: customer-profile-process-api-config
+  namespace: channels-uat
+  labels:
+    app: customer-profile-process-api
+    backstage.io/kubernetes-id: customer-profile-process-api
+data:
+  SPRING_PROFILES_ACTIVE: uat
+  CRM_ENDPOINT: https://crm-uat.example.com/v1/customers
+  ORACLE_SCHEMA: CIF_CORE
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: customer-profile-process-api
+  namespace: channels-uat
+  labels:
+    app: customer-profile-process-api
+    backstage.io/kubernetes-id: customer-profile-process-api
+    app.kubernetes.io/version: 2.3.5
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: process-api
+  annotations:
+    argocd/app-name: customer-profile-process-api-uat
+    gitlab.com/project-slug: platform/integration-middleware/composite/customer-profile-process-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: customer-profile-process-api
+  template:
+    metadata:
+      labels:
+        app: customer-profile-process-api
+        backstage.io/kubernetes-id: customer-profile-process-api
+    spec:
+      containers:
+        - name: customer-profile-process-api
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: customer-profile-process-api-config
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: customer-profile-process-api
+  namespace: channels-uat
+  labels:
+    app: customer-profile-process-api
+    backstage.io/kubernetes-id: customer-profile-process-api
+spec:
+  selector:
+    app: customer-profile-process-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 80
+---
+# ============================================================================
+# NAMESPACE: integration-uat (Brownfield services)
+# ============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: t24-ledger-system-api-config
+  namespace: integration-uat
+  labels:
+    app: t24-ledger-system-api
+    backstage.io/kubernetes-id: t24-ledger-system-api
+data:
+  SPRING_PROFILES_ACTIVE: uat
+  T24_ENDPOINT: https://t24-uat.example.com/t24-ofs
+  ORACLE_PACKAGE: PKG_T24_POSTING
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t24-ledger-system-api
+  namespace: integration-uat
+  labels:
+    app: t24-ledger-system-api
+    backstage.io/kubernetes-id: t24-ledger-system-api
+    app.kubernetes.io/version: 1.12.0
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: system-api
+  annotations:
+    argocd/app-name: t24-ledger-system-api-uat
+    gitlab.com/project-slug: platform/integration-middleware/atomic-layer/t24-ledger-system-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: t24-ledger-system-api
+  template:
+    metadata:
+      labels:
+        app: t24-ledger-system-api
+        backstage.io/kubernetes-id: t24-ledger-system-api
+    spec:
+      containers:
+        - name: t24-ledger-system-api
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: t24-ledger-system-api-config
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: t24-ledger-system-api
+  namespace: integration-uat
+  labels:
+    app: t24-ledger-system-api
+    backstage.io/kubernetes-id: t24-ledger-system-api
+spec:
+  selector:
+    app: t24-ledger-system-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 80
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: esb-notification-worker-config
+  namespace: integration-uat
+  labels:
+    app: esb-notification-worker
+    backstage.io/kubernetes-id: esb-notification-worker
+data:
+  SPRING_PROFILES_ACTIVE: uat
+  KAFKA_TOPIC_NOTIFICATIONS: platform.esb.notifications.v1
+  ESB_BROKER_URL: https://esb-uat.example.com/soap
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: esb-notification-worker
+  namespace: integration-uat
+  labels:
+    app: esb-notification-worker
+    backstage.io/kubernetes-id: esb-notification-worker
+    app.kubernetes.io/version: 1.5.2
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: worker
+  annotations:
+    argocd/app-name: esb-notification-worker-uat
+    gitlab.com/project-slug: platform/integration-middleware/vertx/esb-notification-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: esb-notification-worker
+  template:
+    metadata:
+      labels:
+        app: esb-notification-worker
+        backstage.io/kubernetes-id: esb-notification-worker
+    spec:
+      containers:
+        - name: esb-notification-worker
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: esb-notification-worker-config
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: esb-notification-worker
+  namespace: integration-uat
+  labels:
+    app: esb-notification-worker
+    backstage.io/kubernetes-id: esb-notification-worker
+spec:
+  selector:
+    app: esb-notification-worker
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 80

@@ -34,7 +34,9 @@ export const SidebarContent = NavContentBlueprint.make({
           <SidebarDivider />
           <SidebarGroup label="Platform" icon={<MenuIcon />}>
             {nav.take('page:home')}
+            {nav.take('page:squad-hub')}
             {nav.take('page:catalog')}
+            {nav.take('page:uat-k8s-ops')}
             {nav.take('page:api-docs')}
             {nav.take('page:techdocs')}
             {nav.take('page:scaffolder')}
@@ -55,6 +57,7 @@ export const SidebarContent = NavContentBlueprint.make({
             icon={<UserSettingsSignInAvatar />}
             to="/settings"
           >
+            {nav.take('page:user-connections')}
             {nav.take('page:app-visualizer')}
             {nav.take('page:user-settings')}
           </SidebarGroup>

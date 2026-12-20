@@ -1,11 +1,11 @@
 {
-  "name": "@internal/module-auth-microsoft-ocb",
+  "name": "@internal/plugin-user-connections",
   "version": "0.1.0",
   "private": true,
   "main": "src/index.ts",
   "types": "src/index.ts",
   "backstage": {
-    "role": "backend-plugin-module"
+    "role": "frontend-plugin"
   },
   "scripts": {
     "build": "backstage-cli package build",
@@ -14,10 +14,15 @@
     "clean": "backstage-cli package clean"
   },
   "dependencies": {
-    "@backstage/backend-plugin-api": "^1.12.1",
-    "@backstage/catalog-model": "^1.10.4",
-    "@backstage/plugin-auth-backend-module-microsoft-provider": "^0.3.22",
-    "@backstage/plugin-auth-node": "^0.8.0"
+    "@backstage/core-components": "^0.18.17",
+    "@backstage/frontend-plugin-api": "^1.1.0",
+    "@internal/shared-types": "0.1.0",
+    "@material-ui/core": "^4.12.2",
+    "@material-ui/icons": "^4.9.1"
+  },
+  "peerDependencies": {
+    "react": "^18.0.2",
+    "react-dom": "^18.0.2"
   },
   "devDependencies": {
     "@backstage/cli": "^0.37.0"

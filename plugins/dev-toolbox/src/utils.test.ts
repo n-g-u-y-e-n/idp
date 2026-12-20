@@ -13,16 +13,16 @@ describe('dev-toolbox pure client-side utilities', () => {
   });
 
   it('encodes and decodes UTF-8 Base64', () => {
-    const encoded = encodeBase64Utf8('OCB Developer Portal');
-    expect(decodeBase64Utf8(encoded)).toBe('OCB Developer Portal');
+    const encoded = encodeBase64Utf8('Internal Developer Portal');
+    expect(decodeBase64Utf8(encoded)).toBe('Internal Developer Portal');
   });
 
   it('decodes JWT header and payload without network calls', () => {
     const header = encodeBase64Utf8(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-    const payload = encodeBase64Utf8(JSON.stringify({ sub: 'alice@ocb.com.vn' }));
+    const payload = encodeBase64Utf8(JSON.stringify({ sub: 'alice@example.com' }));
     const decoded = decodeJwtUnsafe(`${header}.${payload}.sig`);
     expect(decoded.header.alg).toBe('RS256');
-    expect(decoded.payload.sub).toBe('alice@ocb.com.vn');
+    expect(decoded.payload.sub).toBe('alice@example.com');
     expect(decoded.signaturePresent).toBe(true);
   });
 

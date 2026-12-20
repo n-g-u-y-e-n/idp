@@ -1,0 +1,368 @@
+import express from 'express';
+import Router from 'express-promise-router';
+import { z } from 'zod';
+import {
+  AuthService,
+  HttpAuthService,
+  PermissionsService,
+  RootConfigService,
+} from '@backstage/backend-plugin-api';
+import {
+  AuthenticationError,
+  InputError,
+  NotAllowedError,
+} from '@backstage/errors';
+import {
+  AuthorizeResult,
+  createPermission,
+} from '@backstage/plugin-permission-common';
+import { AuditClient } from '@internal/audit-client';
+import { ConnectionStatus } from '@internal/shared-types';
+import {
+  ConnectionProviderId,
+  StoredConnectionRow,
+  UserConnectionsStore,
+  UserConnectionSummary,
+} from './store';
+
+export const userConnectionsReadPermission = createPermission({
+  name: 'user.connections.read',
+  attributes: { action: 'read' },
+});
+
+export const userConnectionsWritePermission = createPermission({
+  name: 'user.connections.write',
+  attributes: { action: 'update' },
+});
+
+const providerIdSchema = z.enum(['gitlab', 'jira', 'argocd', 'jenkins']);
+
+const upsertConnectionSchema = z.object({
+  baseUrl: z.string().url().max(512).optional().or(z.literal('')),
+  username: z.string().max(256).optional(),
+  token: z.string().min(4).max(4096),
+});
+
+interface ProviderMetadata {
+  provider: ConnectionProviderId;
+  label: string;
+  description: string;
+  defaultBaseUrl: string;
+  requiresUsername: boolean;
+}
+
+function getProviderCatalog(config: RootConfigService): ProviderMetadata[] {
+  const gitlabHost =
+    config.getOptionalConfigArray('integrations.gitlab')?.[0]?.getOptionalString('host') ??
+    'gitlab.example.com';
+  const gitlabBase = gitlabHost.startsWith('http')
+    ? gitlabHost
+    : `https://${gitlabHost}`;
+
+  return [
+    {
+      provider: 'gitlab',
+      label: 'GitLab',
+      description: 'Merge requests, repository access, and scaffolding.',
+      defaultBaseUrl: gitlabBase,
+      requiresUsername: false,
+    },
+    {
+      provider: 'jira',
+      label: 'Jira',
+      description: 'Sprint issues and team backlog queries.',
+      defaultBaseUrl:
+        config.getOptionalString('opsIntegrations.jira.baseUrl') ??
+        'https://jira.example.com',
+      requiresUsername: true,
+    },
+    {
+      provider: 'argocd',
+      label: 'Argo CD',
+      description: 'Non-prod GitOps sync and application status.',
+      defaultBaseUrl:
+        config.getOptionalConfigArray('argocd.appLocatorMethods')?.[0]
+          ?.getOptionalConfigArray('instances')?.[0]
+          ?.getOptionalString('url') ?? 'https://argocd-uat.example.com',
+      requiresUsername: false,
+    },
+    {
+      provider: 'jenkins',
+      label: 'Jenkins',
+      description: 'Non-prod build jobs and pipeline history.',
+      defaultBaseUrl:
+        config.getOptionalString('jenkins.baseUrl') ?? 'https://jenkins.example.com',
+      requiresUsername: true,
+    },
+  ];
+}
+
+async function testUpstreamConnection(params: {
+  provider: ConnectionProviderId;
+  baseUrl: string;
+  username?: string;
+  token: string;
+}): Promise<{ status: ConnectionStatus; message: string }> {
+  const base = params.baseUrl.replace(/\/+$/, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    let url = '';
+    const headers: Record<string, string> = { Accept: 'application/json' };
+
+    if (params.provider === 'gitlab') {
+      url = `${base}/api/v4/user`;
+      headers['PRIVATE-TOKEN'] = params.token;
+    } else if (params.provider === 'jira') {
+      url = `${base}/rest/api/2/myself`;
+      if (params.username) {
+        const basic = Buffer.from(
+          `${params.username}:${params.token}`,
+          'utf8',
+        ).toString('base64');
+        headers.Authorization = `Basic ${basic}`;
+      } else {
+        headers.Authorization = `Bearer ${params.token}`;
+      }
+    } else if (params.provider === 'argocd') {
+      url = `${base}/api/v1/session/userinfo`;
+      headers.Authorization = `Bearer ${params.token}`;
+    } else {
+      url = `${base}/me/api/json`;
+      if (params.username) {
+        const basic = Buffer.from(
+          `${params.username}:${params.token}`,
+          'utf8',
+        ).toString('base64');
+        headers.Authorization = `Basic ${basic}`;
+      } else {
+        headers.Authorization = `Bearer ${params.token}`;
+      }
+    }
+
+    const res = await fetch(url, {
+      method: 'GET',
+      headers,
+      signal: controller.signal,
+    });
+
+    if (res.ok) {
+      return { status: 'CONNECTED', message: `Verified (${res.status} OK)` };
+    }
+    if (res.status === 401) {
+      return {
+        status: 'INVALID',
+        message: 'Upstream rejected token (HTTP 401 Unauthorized)',
+      };
+    }
+    if (res.status === 403) {
+      return {
+        status: 'INSUFFICIENT_PERMISSION',
+        message: 'Token valid but lacks required scope (HTTP 403 Forbidden)',
+      };
+    }
+    return {
+      status: 'UNAVAILABLE',
+      message: `Upstream returned HTTP ${res.status}`,
+    };
+  } catch (err) {
+    return {
+      status: 'UNAVAILABLE',
+      message: `Saved locally, but upstream ${base} is unreachable from this network (${err instanceof Error ? err.message : String(err)})`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function toIso(value: Date | string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function toSummary(
+  meta: ProviderMetadata,
+  row?: StoredConnectionRow,
+): UserConnectionSummary {
+  if (!row) {
+    return {
+      ...meta,
+      configured: false,
+      status: 'NOT_CONFIGURED',
+      baseUrl: meta.defaultBaseUrl,
+    };
+  }
+  return {
+    ...meta,
+    configured: true,
+    status: row.status,
+    baseUrl: row.base_url || meta.defaultBaseUrl,
+    username: row.username ?? undefined,
+    maskedToken: row.token_hint,
+    lastError: row.last_error ?? undefined,
+    lastVerifiedAt: toIso(row.last_verified_at),
+    updatedAt: toIso(row.updated_at),
+  };
+}
+
+export interface UserConnectionsRouterOptions {
+  config: RootConfigService;
+  httpAuth: HttpAuthService;
+  auth: AuthService;
+  permissions: PermissionsService;
+  audit: AuditClient;
+  store: UserConnectionsStore;
+}
+
+export async function createUserConnectionsRouter(
+  options: UserConnectionsRouterOptions,
+): Promise<express.Router> {
+  const { config, httpAuth, auth, permissions, audit, store } = options;
+  const router = Router();
+  router.use(express.json());
+
+  const providers = getProviderCatalog(config);
+  const providerMap = new Map(providers.map(p => [p.provider, p]));
+
+  async function requireUser(
+    req: express.Request,
+    permission: typeof userConnectionsReadPermission,
+  ): Promise<string> {
+    const credentials = await httpAuth.credentials(req);
+    if (!auth.isPrincipal(credentials, 'user')) {
+      throw new AuthenticationError(
+        'Personal connections require an authenticated user session (Entra ID or Superadmin)',
+      );
+    }
+    const [decision] = await permissions.authorize([{ permission }], {
+      credentials,
+    });
+    if (decision.result !== AuthorizeResult.ALLOW) {
+      throw new NotAllowedError(
+        `Denied permission "${permission.name}" by IDP permission policy`,
+      );
+    }
+    return credentials.principal.userEntityRef;
+  }
+
+  router.get('/health', (_req, res) => {
+    res.json({ status: 'ok', encryption: 'aes-256-gcm' });
+  });
+
+  router.get('/connections', async (req, res) => {
+    const userEntityRef = await requireUser(req, userConnectionsReadPermission);
+    const rows = await store.listForUser(userEntityRef);
+    const byProvider = new Map(rows.map(r => [r.provider, r]));
+
+    res.json({
+      userEntityRef,
+      items: providers.map(meta => toSummary(meta, byProvider.get(meta.provider))),
+    });
+  });
+
+  router.put('/connections/:provider', async (req, res) => {
+    const userEntityRef = await requireUser(
+      req,
+      userConnectionsWritePermission,
+    );
+    const providerParsed = providerIdSchema.safeParse(req.params.provider);
+    if (!providerParsed.success) {
+      throw new InputError(`Unsupported provider "${req.params.provider}"`);
+    }
+    const bodyParsed = upsertConnectionSchema.safeParse(req.body);
+    if (!bodyParsed.success) {
+      throw new InputError(
+        `Invalid connection payload: ${bodyParsed.error.message}`,
+      );
+    }
+
+    const meta = providerMap.get(providerParsed.data)!;
+    const baseUrl = bodyParsed.data.baseUrl || meta.defaultBaseUrl;
+    const saved = await store.upsert({
+      userEntityRef,
+      provider: providerParsed.data,
+      baseUrl,
+      username: bodyParsed.data.username,
+      token: bodyParsed.data.token,
+      status: 'CONNECTED',
+      lastError: null,
+    });
+
+    await audit.emit({
+      actor: userEntityRef,
+      action: 'user.connections.upsert',
+      resourceType: 'user-connection',
+      resourceId: providerParsed.data,
+      environment: 'uat',
+      result: 'SUCCESS',
+      metadata: { baseUrl, hasUsername: Boolean(bodyParsed.data.username) },
+    });
+
+    res.json(toSummary(meta, saved));
+  });
+
+  router.post('/connections/:provider/test', async (req, res) => {
+    const userEntityRef = await requireUser(
+      req,
+      userConnectionsWritePermission,
+    );
+    const providerParsed = providerIdSchema.safeParse(req.params.provider);
+    if (!providerParsed.success) {
+      throw new InputError(`Unsupported provider "${req.params.provider}"`);
+    }
+    const meta = providerMap.get(providerParsed.data)!;
+    const decrypted = await store.getDecrypted(
+      userEntityRef,
+      providerParsed.data,
+      meta.defaultBaseUrl,
+    );
+    if (!decrypted) {
+      throw new InputError(
+        `No saved token configured for "${providerParsed.data}". Save a token first.`,
+      );
+    }
+
+    const result = await testUpstreamConnection(decrypted);
+    await store.updateStatus({
+      userEntityRef,
+      provider: providerParsed.data,
+      status: result.status,
+      lastError: result.status === 'CONNECTED' ? null : result.message,
+    });
+
+    const rows = await store.listForUser(userEntityRef);
+    const updatedRow = rows.find(r => r.provider === providerParsed.data);
+
+    res.json({
+      ...toSummary(meta, updatedRow),
+      testMessage: result.message,
+    });
+  });
+
+  router.delete('/connections/:provider', async (req, res) => {
+    const userEntityRef = await requireUser(
+      req,
+      userConnectionsWritePermission,
+    );
+    const providerParsed = providerIdSchema.safeParse(req.params.provider);
+    if (!providerParsed.success) {
+      throw new InputError(`Unsupported provider "${req.params.provider}"`);
+    }
+    const meta = providerMap.get(providerParsed.data)!;
+    await store.delete(userEntityRef, providerParsed.data);
+
+    await audit.emit({
+      actor: userEntityRef,
+      action: 'user.connections.delete',
+      resourceType: 'user-connection',
+      resourceId: providerParsed.data,
+      environment: 'uat',
+      result: 'SUCCESS',
+    });
+
+    res.json(toSummary(meta));
+  });
+
+  return router;
+}

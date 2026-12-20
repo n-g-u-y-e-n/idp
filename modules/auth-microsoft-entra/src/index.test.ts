@@ -1,6 +1,6 @@
-import { createOcbMicrosoftSignInResolver } from './index';
+import { createMicrosoftEntraSignInResolver } from './index';
 
-describe('createOcbMicrosoftSignInResolver', () => {
+describe('createMicrosoftEntraSignInResolver', () => {
   const makeContext = (catalogUserExists: boolean) => ({
     signInWithCatalogUser: jest.fn(async ({ entityRef }) => {
       if (!catalogUserExists) {
@@ -13,9 +13,9 @@ describe('createOcbMicrosoftSignInResolver', () => {
     })),
   });
 
-  it('rejects emails outside allowed OCB domains', async () => {
-    const resolver = createOcbMicrosoftSignInResolver({
-      allowedDomains: ['ocb.com.vn'],
+  it('rejects emails outside allowed domains', async () => {
+    const resolver = createMicrosoftEntraSignInResolver({
+      allowedDomains: ['example.com'],
       allowBootstrapWithoutCatalogUser: false,
       defaultBootstrapGroups: [],
     });
@@ -30,15 +30,15 @@ describe('createOcbMicrosoftSignInResolver', () => {
   });
 
   it('resolves existing catalog user with ownership claims', async () => {
-    const resolver = createOcbMicrosoftSignInResolver({
-      allowedDomains: ['ocb.com.vn'],
+    const resolver = createMicrosoftEntraSignInResolver({
+      allowedDomains: ['example.com'],
       allowBootstrapWithoutCatalogUser: false,
       defaultBootstrapGroups: [],
     });
     const ctx = makeContext(true);
 
     const res = await resolver(
-      { profile: { email: 'Nguyen.VanA@ocb.com.vn' }, result: {} as never },
+      { profile: { email: 'Nguyen.VanA@example.com' }, result: {} as never },
       ctx as never,
     );
 
@@ -49,8 +49,8 @@ describe('createOcbMicrosoftSignInResolver', () => {
   });
 
   it('denies sign-in when catalog user is missing and bootstrap is disabled', async () => {
-    const resolver = createOcbMicrosoftSignInResolver({
-      allowedDomains: ['ocb.com.vn'],
+    const resolver = createMicrosoftEntraSignInResolver({
+      allowedDomains: ['example.com'],
       allowBootstrapWithoutCatalogUser: false,
       defaultBootstrapGroups: [],
     });
@@ -58,22 +58,22 @@ describe('createOcbMicrosoftSignInResolver', () => {
 
     await expect(
       resolver(
-        { profile: { email: 'newuser@ocb.com.vn' }, result: {} as never },
+        { profile: { email: 'newuser@example.com' }, result: {} as never },
         ctx as never,
       ),
     ).rejects.toThrow(/was not found in the software catalog/);
   });
 
   it('issues bootstrap token when explicitly enabled', async () => {
-    const resolver = createOcbMicrosoftSignInResolver({
-      allowedDomains: ['ocb.com.vn'],
+    const resolver = createMicrosoftEntraSignInResolver({
+      allowedDomains: ['example.com'],
       allowBootstrapWithoutCatalogUser: true,
       defaultBootstrapGroups: ['group:default/idp-developers'],
     });
     const ctx = makeContext(false);
 
     const res = await resolver(
-      { profile: { email: 'newuser@ocb.com.vn' }, result: {} as never },
+      { profile: { email: 'newuser@example.com' }, result: {} as never },
       ctx as never,
     );
 

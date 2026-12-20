@@ -8,7 +8,7 @@ import {
   TextField,
   Typography,
 } from '@material-ui/core';
-import { Content, Header, HeaderLabel, Page } from '@backstage/core-components';
+import { Content, Header, Page } from '@backstage/core-components';
 import {
   decodeBase64Utf8,
   decodeJwtUnsafe,
@@ -36,11 +36,9 @@ export const DevToolboxPage = () => {
   return (
     <Page themeId="tool">
       <Header
-        title="Developer Toolbox"
-        subtitle="100% Client-Side Utilities (SRS M10 — No input ever leaves your browser)"
-      >
-        <HeaderLabel label="Privacy" value="Browser-Only Execution" />
-      </Header>
+        title="Dev Toolbox"
+        subtitle="Client-side JSON, Base64, JWT, and timestamp utilities"
+      />
 
       <Content>
         <Paper variant="outlined" style={{ padding: 16 }}>
@@ -80,13 +78,13 @@ export const DevToolboxPage = () => {
                   color="primary"
                   onClick={() => run(() => formatJson(input, false))}
                 >
-                  Pretty Print JSON
+                  Format
                 </Button>
                 <Button
                   variant="outlined"
                   onClick={() => run(() => formatJson(input, true))}
                 >
-                  Minify JSON
+                  Minify
                 </Button>
               </>
             )}
@@ -128,10 +126,10 @@ export const DevToolboxPage = () => {
                     run(() => JSON.stringify(decodeJwtUnsafe(input), null, 2))
                   }
                 >
-                  Decode JWT (Inspect Only)
+                  Decode JWT
                 </Button>
                 <Typography variant="caption" color="textSecondary" style={{ alignSelf: 'center' }}>
-                  Note: Decoding inspects claims only and does NOT verify signatures.
+                  Does not verify signatures.
                 </Typography>
               </>
             )}
@@ -144,7 +142,7 @@ export const DevToolboxPage = () => {
                     run(() => JSON.stringify(parseUnixTimestamp(input), null, 2))
                   }
                 >
-                  Convert Timestamp / ISO
+                  Convert
                 </Button>
                 <Button
                   variant="outlined"
@@ -156,7 +154,7 @@ export const DevToolboxPage = () => {
                     )
                   }
                 >
-                  Generate UUID v4
+                  Generate UUID
                 </Button>
               </>
             )}

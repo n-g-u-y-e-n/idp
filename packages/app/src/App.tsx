@@ -6,6 +6,10 @@ import grafanaPlugin from '@backstage-community/plugin-grafana/alpha';
 import explorePlugin from '@backstage-community/plugin-explore/alpha';
 import opsIntegrationsPlugin from '@internal/plugin-ops-integrations';
 import devToolboxPlugin from '@internal/plugin-dev-toolbox';
+import uatK8sOpsPlugin from '@internal/plugin-uat-k8s-ops';
+import squadHubPlugin from '@internal/plugin-squad-hub';
+import userConnectionsPlugin from '@internal/plugin-user-connections';
+import { authModule } from './modules/auth';
 import { navModule } from './modules/nav';
 import { homeModule } from './modules/home';
 import { argocdModule } from './modules/argocd';
@@ -19,6 +23,10 @@ export default createApp({
     explorePlugin,
     opsIntegrationsPlugin,
     devToolboxPlugin,
+    uatK8sOpsPlugin,
+    squadHubPlugin,
+    userConnectionsPlugin,
+    authModule,
     argocdModule,
     navModule,
     homeModule,

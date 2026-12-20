@@ -7,7 +7,7 @@ export interface CanonicalExternalSystemRule {
 }
 
 /**
- * Default alias-normalization rules matching OCB integration landscape (graph.pdf).
+ * Default alias-normalization rules for common enterprise external systems.
  * Multiple hostnames, URLs, or aliases pointing to the same external system merge into one canonical entity.
  */
 export const DEFAULT_EXTERNAL_SYSTEM_RULES: CanonicalExternalSystemRule[] = [
@@ -27,9 +27,9 @@ export const DEFAULT_EXTERNAL_SYSTEM_RULES: CanonicalExternalSystemRule[] = [
     patterns: [/\bnapas\b/i, /ibft/i, /vietqr/i],
   },
   {
-    canonicalName: 'omni-portal',
-    title: 'OMNI Portal',
-    patterns: [/omni[-_.\s]?portal/i, /\bomni\b/i],
+    canonicalName: 'customer-portal',
+    title: 'Customer Portal',
+    patterns: [/customer[-_.\s]?portal/i, /digital[-_.\s]?portal/i],
   },
   {
     canonicalName: 'iris',

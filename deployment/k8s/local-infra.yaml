@@ -1,0 +1,375 @@
+# Local development infrastructure (PostgreSQL 16 + Redis 7) for Kubernetes.
+# Replaces deployment/compose.yml when running against a local K8s cluster.
+#
+# Both client Services use type: LoadBalancer so OrbStack, Docker Desktop,
+# Rancher Desktop, and k3d expose localhost:5432 and localhost:6379 directly
+# (matching app-config.local.yaml.example) without needing `kubectl port-forward`.
+# (If using minikube, run `minikube tunnel`; if using kind, install cloud-provider-kind.)
+#
+# Usage:
+#   kubectl apply -f deployment/k8s/local-infra.yaml
+#   kubectl -n idp-system rollout status statefulset/idp-postgres
+#   kubectl -n idp-system rollout status deployment/idp-redis
+#   kubectl -n idp-system get svc idp-postgres idp-redis
+#
+# Upgrading from an earlier manifest (where StatefulSet serviceName changed):
+#   kubectl -n idp-system delete statefulset idp-postgres   # preserves PVC data
+#   kubectl apply -f deployment/k8s/local-infra.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: idp-system
+  labels:
+    app.kubernetes.io/part-of: backstage-idp
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: idp-postgres-secret
+  namespace: idp-system
+  labels:
+    app: idp-postgres
+    app.kubernetes.io/name: idp-postgres
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: backstage-idp
+type: Opaque
+stringData:
+  POSTGRES_USER: idp
+  POSTGRES_PASSWORD: idp_local_dev_password
+  POSTGRES_DB: backstage_idp
+---
+# Governing headless Service required by StatefulSet for stable pod DNS
+apiVersion: v1
+kind: Service
+metadata:
+  name: idp-postgres-headless
+  namespace: idp-system
+  labels:
+    app: idp-postgres
+    app.kubernetes.io/name: idp-postgres
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: backstage-idp
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: idp-postgres
+  ports:
+    - name: postgres
+      protocol: TCP
+      appProtocol: postgresql
+      port: 5432
+      targetPort: postgres
+---
+# Client Service exposing localhost:5432 directly on local K8s (no port-forward needed)
+apiVersion: v1
+kind: Service
+metadata:
+  name: idp-postgres
+  namespace: idp-system
+  labels:
+    app: idp-postgres
+    app.kubernetes.io/name: idp-postgres
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: backstage-idp
+spec:
+  type: LoadBalancer
+  selector:
+    app: idp-postgres
+  ports:
+    - name: postgres
+      protocol: TCP
+      appProtocol: postgresql
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: idp-postgres
+  namespace: idp-system
+  labels:
+    app: idp-postgres
+    app.kubernetes.io/name: idp-postgres
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: backstage-idp
+spec:
+  serviceName: idp-postgres-headless
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app: idp-postgres
+  template:
+    metadata:
+      labels:
+        app: idp-postgres
+        app.kubernetes.io/name: idp-postgres
+        app.kubernetes.io/component: database
+        app.kubernetes.io/part-of: backstage-idp
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: ensure-pgdata-perms
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              if [ -d /var/lib/postgresql/data/pgdata ]; then
+                chmod 0700 /var/lib/postgresql/data/pgdata
+              fi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+          volumeMounts:
+            - name: pg-data
+              mountPath: /var/lib/postgresql/data
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          args:
+            # Sized for Backstage's per-plugin Knex connection pools
+            - -c
+            - max_connections=200
+            - -c
+            - shared_buffers=256MB
+            - -c
+            - tcp_keepalives_idle=60
+            - -c
+            - tcp_keepalives_interval=10
+            - -c
+            - tcp_keepalives_count=6
+          ports:
+            - name: postgres
+              containerPort: 5432
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: idp-postgres-secret
+          env:
+            # Subdirectory avoids initdb failing if the PVC contains lost+found
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: '1'
+              memory: 1Gi
+          volumeMounts:
+            - name: pg-data
+              mountPath: /var/lib/postgresql/data
+            - name: pg-run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+            - name: dshm
+              mountPath: /dev/shm
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+            successThreshold: 1
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+      volumes:
+        - name: pg-run
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: pg-data
+        labels:
+          app: idp-postgres
+          app.kubernetes.io/name: idp-postgres
+          app.kubernetes.io/component: database
+          app.kubernetes.io/part-of: backstage-idp
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: idp-redis
+  namespace: idp-system
+  labels:
+    app: idp-redis
+    app.kubernetes.io/name: idp-redis
+    app.kubernetes.io/component: cache
+    app.kubernetes.io/part-of: backstage-idp
+spec:
+  type: LoadBalancer
+  selector:
+    app: idp-redis
+  ports:
+    - name: redis
+      protocol: TCP
+      port: 6379
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: idp-redis
+  namespace: idp-system
+  labels:
+    app: idp-redis
+    app.kubernetes.io/name: idp-redis
+    app.kubernetes.io/component: cache
+    app.kubernetes.io/part-of: backstage-idp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: idp-redis
+  template:
+    metadata:
+      labels:
+        app: idp-redis
+        app.kubernetes.io/name: idp-redis
+        app.kubernetes.io/component: cache
+        app.kubernetes.io/part-of: backstage-idp
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          imagePullPolicy: IfNotPresent
+          args:
+            - redis-server
+            - --dir
+            - /data
+            - --appendonly
+            - 'yes'
+            - --maxmemory
+            - 256mb
+            - --maxmemory-policy
+            - allkeys-lru
+          ports:
+            - name: redis
+              containerPort: 6379
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            exec:
+              command:
+                - redis-cli
+                - ping
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 20
+          readinessProbe:
+            exec:
+              command:
+                - redis-cli
+                - ping
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+            successThreshold: 1
+          livenessProbe:
+            exec:
+              command:
+                - redis-cli
+                - ping
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+      volumes:
+        - name: redis-data
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
