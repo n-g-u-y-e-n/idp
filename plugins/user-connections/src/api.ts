@@ -29,6 +29,57 @@ export interface UserConnectionsListResponse {
   items: UserConnectionItem[];
 }
 
+export interface JiraDailyWorklogPoint {
+  date: string;
+  label: string;
+  hours: number;
+  entries: number;
+}
+
+export interface JiraWorklogEntry {
+  issueKey: string;
+  issueSummary: string;
+  issueStatus: string;
+  issueUrl: string;
+  timeSpentSeconds: number;
+  timeSpentHours: number;
+  started: string;
+  comment?: string;
+}
+
+export interface JiraAssignedIssueSummary {
+  key: string;
+  summary: string;
+  status: string;
+  statusCategory: string;
+  priority: string;
+  url: string;
+  updated?: string;
+}
+
+export interface JiraWorklogStatsSummary {
+  totalHoursLogged: number;
+  targetHours: number;
+  worklogCount: number;
+  assignedTotal: number;
+  inProgressCount: number;
+  toDoCount: number;
+  doneInWindowCount: number;
+}
+
+export interface JiraWorklogStatsResponse {
+  configured: boolean;
+  status: ConnectionStatus;
+  windowDays: number;
+  baseUrl?: string;
+  accountName?: string;
+  error?: string;
+  summary: JiraWorklogStatsSummary;
+  dailyHours: JiraDailyWorklogPoint[];
+  recentWorklogs: JiraWorklogEntry[];
+  assignedIssues: JiraAssignedIssueSummary[];
+}
+
 export interface UserConnectionsApi {
   listConnections(): Promise<UserConnectionsListResponse>;
   saveConnection(
@@ -37,6 +88,7 @@ export interface UserConnectionsApi {
   ): Promise<UserConnectionItem>;
   testConnection(provider: ConnectionProviderId): Promise<UserConnectionItem>;
   deleteConnection(provider: ConnectionProviderId): Promise<UserConnectionItem>;
+  getJiraWorklogStats(days?: number): Promise<JiraWorklogStatsResponse>;
 }
 
 export const userConnectionsApiRef = createApiRef<UserConnectionsApi>({
@@ -101,5 +153,11 @@ export class UserConnectionsClient implements UserConnectionsApi {
     return this.request<UserConnectionItem>(`/connections/${provider}`, {
       method: 'DELETE',
     });
+  }
+
+  getJiraWorklogStats(days = 7): Promise<JiraWorklogStatsResponse> {
+    return this.request<JiraWorklogStatsResponse>(
+      `/jira/worklog-stats?days=${encodeURIComponent(String(days))}`,
+    );
   }
 }

@@ -3,9 +3,21 @@ app:
   baseUrl: http://localhost:3000
   packages: all
   extensions:
-    - page:catalog:
+    - page:home:
         config:
           path: /
+          defaultConfig:
+            - component: JiraWorklogStats
+              column: 0
+              row: 0
+              width: 12
+              height: 12
+    - home-page-widget:home/random-joke: false
+    - api:home/visits: true
+    - app-root-element:home/visit-listener: true
+    - page:catalog:
+        config:
+          path: /catalog
 
 organization:
   name: Platform Engineering
@@ -25,6 +37,7 @@ backend:
     port: 7007
   csp:
     connect-src: ["'self'", 'http:', 'https:']
+    frame-src: ["'self'", 'http:', 'https:']
   cors:
     origin: http://localhost:3000
     methods: [GET, HEAD, PATCH, POST, PUT, DELETE]

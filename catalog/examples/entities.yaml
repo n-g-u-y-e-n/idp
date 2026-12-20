@@ -60,6 +60,7 @@ metadata:
     backstage.io/kubernetes-id: core-payment-system-api
     backstage.io/kubernetes-namespace: payment-uat
     jenkins.io/job-full-name: atomic-layer/core-payment-system-api
+    grafana/dashboard-selector: "tags @> 'core-payment-system-api'"
     vault.io/secrets-path: uat/atomic/core-payment-system-api
     idp.internal/architecture-layer: system-api
     idp.internal/criticality: tier-1

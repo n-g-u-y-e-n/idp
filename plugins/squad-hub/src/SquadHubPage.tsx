@@ -22,6 +22,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   Typography,
@@ -299,19 +300,29 @@ export const SquadHubPage = () => {
                     borderColor: isSelected ? '#1976d2' : undefined,
                     borderWidth: isSelected ? 2 : 1,
                     height: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
                   }}
                 >
-                  <CardContent>
+                  <CardContent
+                    style={{
+                      flexGrow: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                    }}
+                  >
                     <Box
                       display="flex"
                       justifyContent="space-between"
-                      alignItems="center"
-                      mb={0.5}
+                      alignItems="flex-start"
+                      style={{ gap: 8 }}
+                      mb={0.75}
                     >
                       <Box display="flex" alignItems="center" style={{ gap: 8 }}>
                         <GroupIcon
                           color={isSelected ? 'primary' : 'action'}
                           fontSize="small"
+                          style={{ flexShrink: 0 }}
                         />
                         <Typography variant="subtitle1" style={{ fontWeight: 600 }}>
                           {group.metadata.title ?? group.metadata.name}
@@ -321,16 +332,17 @@ export const SquadHubPage = () => {
                         size="small"
                         color={isSquad ? 'primary' : 'default'}
                         label={String(group.spec?.type ?? 'team')}
+                        style={{ flexShrink: 0 }}
                       />
                     </Box>
                     <Typography
                       variant="body2"
                       color="textSecondary"
-                      style={{ marginBottom: 10 }}
+                      style={{ marginBottom: 14 }}
                     >
                       {group.metadata.description ?? 'No description'}
                     </Typography>
-                    <Box display="flex" style={{ gap: 8 }}>
+                    <Box display="flex" style={{ gap: 8, marginTop: 'auto' }}>
                       <Chip
                         size="small"
                         variant="outlined"
@@ -442,263 +454,285 @@ export const SquadHubPage = () => {
             </Tabs>
 
             {tab === 0 && (
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Member</TableCell>
-                    <TableCell>Email</TableCell>
-                    <TableCell>Role / Title</TableCell>
-                    <TableCell>Groups</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {selectedMembers.map(user => {
-                    const profile = (user.spec?.profile ?? {}) as {
-                      displayName?: string;
-                      email?: string;
-                    };
-                    const displayName =
-                      profile.displayName ?? user.metadata.name;
-                    const memberOf =
-                      (user.spec?.memberOf as string[] | undefined) ?? [];
+              <TableContainer style={{ overflowX: 'auto' }}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Member</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Email</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                        Role / Title
+                      </TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Groups</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {selectedMembers.map(user => {
+                      const profile = (user.spec?.profile ?? {}) as {
+                        displayName?: string;
+                        email?: string;
+                      };
+                      const displayName =
+                        profile.displayName ?? user.metadata.name;
+                      const memberOf =
+                        (user.spec?.memberOf as string[] | undefined) ?? [];
 
-                    return (
-                      <TableRow key={user.metadata.name} hover>
-                        <TableCell>
-                          <Box display="flex" alignItems="center" style={{ gap: 10 }}>
-                            <Avatar style={{ width: 28, height: 28, fontSize: 12 }}>
-                              {getInitials(displayName)}
-                            </Avatar>
-                            <RouterLink
-                              to={`/catalog/default/user/${user.metadata.name}`}
-                              style={{ fontWeight: 600, textDecoration: 'none' }}
-                            >
-                              {displayName}
-                            </RouterLink>
-                          </Box>
-                        </TableCell>
-                        <TableCell>{profile.email ?? '—'}</TableCell>
-                        <TableCell>{user.metadata.title ?? 'Engineer'}</TableCell>
-                        <TableCell>
-                          <Box display="flex" flexWrap="wrap" style={{ gap: 4 }}>
-                            {memberOf.map(g => (
-                              <Chip
-                                key={g}
-                                size="small"
-                                variant="outlined"
-                                label={g.replace('group:default/', '')}
-                              />
-                            ))}
-                          </Box>
+                      return (
+                        <TableRow key={user.metadata.name} hover>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            <Box display="flex" alignItems="center" style={{ gap: 10 }}>
+                              <Avatar style={{ width: 28, height: 28, fontSize: 12 }}>
+                                {getInitials(displayName)}
+                              </Avatar>
+                              <RouterLink
+                                to={`/catalog/default/user/${user.metadata.name}`}
+                                style={{ fontWeight: 600, textDecoration: 'none' }}
+                              >
+                                {displayName}
+                              </RouterLink>
+                            </Box>
+                          </TableCell>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            {profile.email ?? '—'}
+                          </TableCell>
+                          <TableCell>{user.metadata.title ?? 'Engineer'}</TableCell>
+                          <TableCell>
+                            <Box display="flex" flexWrap="wrap" style={{ gap: 4 }}>
+                              {memberOf.map(g => (
+                                <Chip
+                                  key={g}
+                                  size="small"
+                                  variant="outlined"
+                                  label={g.replace('group:default/', '')}
+                                />
+                              ))}
+                            </Box>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                    {selectedMembers.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={4}>
+                          <Typography variant="body2" color="textSecondary">
+                            No members currently mapped to this group.
+                          </Typography>
                         </TableCell>
                       </TableRow>
-                    );
-                  })}
-                  {selectedMembers.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={4}>
-                        <Typography variant="body2" color="textSecondary">
-                          No members currently mapped to this group.
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             )}
 
             {tab === 1 && (
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Entity</TableCell>
-                    <TableCell>Type</TableCell>
-                    <TableCell>Provenance</TableCell>
-                    <TableCell>Criticality</TableCell>
-                    <TableCell>Runtime</TableCell>
-                    <TableCell align="right">Actions</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {ownedComponents.map(comp => {
-                    const live = workloadByEntityName.get(
-                      comp.metadata.name.toLowerCase(),
-                    );
-                    const prov =
-                      comp.metadata.annotations?.['idp.internal/provenance'] ??
-                      live?.provenance ??
-                      'governed';
-                    return (
-                      <TableRow key={comp.metadata.name} hover>
-                        <TableCell>
+              <TableContainer style={{ overflowX: 'auto' }}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Entity</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Type</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Provenance</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Criticality</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Runtime</TableCell>
+                      <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
+                        Actions
+                      </TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {ownedComponents.map(comp => {
+                      const live = workloadByEntityName.get(
+                        comp.metadata.name.toLowerCase(),
+                      );
+                      const prov =
+                        comp.metadata.annotations?.['idp.internal/provenance'] ??
+                        live?.provenance ??
+                        'governed';
+                      return (
+                        <TableRow key={comp.metadata.name} hover>
+                          <TableCell style={{ minWidth: 180 }}>
+                            <RouterLink
+                              to={`/catalog/default/component/${comp.metadata.name}`}
+                              style={{ fontWeight: 600, textDecoration: 'none' }}
+                            >
+                              {comp.metadata.title ?? comp.metadata.name}
+                            </RouterLink>
+                            <Typography
+                              variant="caption"
+                              display="block"
+                              color="textSecondary"
+                            >
+                              {comp.metadata.name}
+                            </Typography>
+                          </TableCell>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            Component ·{' '}
+                            {comp.metadata.annotations?.[
+                              'idp.internal/architecture-layer'
+                            ] ?? String(comp.spec?.type ?? 'service')}
+                          </TableCell>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            <Chip
+                              size="small"
+                              color={
+                                prov === 'governed'
+                                  ? 'primary'
+                                  : prov === 'claimed'
+                                    ? 'secondary'
+                                    : 'default'
+                              }
+                              label={prov}
+                            />
+                          </TableCell>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            {comp.metadata.annotations?.['idp.internal/criticality'] ??
+                              '—'}
+                          </TableCell>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            {live
+                              ? `${live.namespace} · ${live.readyReplicas}/${live.desiredReplicas} pods · ${live.argoCd?.syncStatus ?? 'No Argo'}`
+                              : 'Not deployed in UAT'}
+                          </TableCell>
+                          <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
+                            <Box display="flex" justifyContent="flex-end" style={{ gap: 6 }}>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                component={RouterLink}
+                                to={`/catalog/default/component/${comp.metadata.name}/kubernetes`}
+                              >
+                                K8s
+                              </Button>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                component={RouterLink}
+                                to={`/catalog/default/component/${comp.metadata.name}/argocd`}
+                              >
+                                Argo CD
+                              </Button>
+                            </Box>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                    {ownedApis.map(apiEntity => (
+                      <TableRow key={`api-${apiEntity.metadata.name}`} hover>
+                        <TableCell style={{ minWidth: 180 }}>
                           <RouterLink
-                            to={`/catalog/default/component/${comp.metadata.name}`}
+                            to={`/catalog/default/api/${apiEntity.metadata.name}`}
                             style={{ fontWeight: 600, textDecoration: 'none' }}
                           >
-                            {comp.metadata.title ?? comp.metadata.name}
+                            {apiEntity.metadata.title ?? apiEntity.metadata.name}
+                          </RouterLink>
+                        </TableCell>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          API ({String(apiEntity.spec?.type ?? 'openapi')})
+                        </TableCell>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          <Chip size="small" color="primary" label="governed" />
+                        </TableCell>
+                        <TableCell>—</TableCell>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          OpenAPI Contract
+                        </TableCell>
+                        <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            component={RouterLink}
+                            to={`/catalog/default/api/${apiEntity.metadata.name}/definition`}
+                          >
+                            Spec
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {ownedComponents.length === 0 && ownedApis.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={6}>
+                          <Typography variant="body2" color="textSecondary">
+                            No services owned yet.
+                          </Typography>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+
+            {tab === 2 && (
+              <TableContainer style={{ overflowX: 'auto' }}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Service</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Namespace</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Layer</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Version</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Argo CD</TableCell>
+                      <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
+                        Action
+                      </TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {unclaimedWorkloads.map(w => (
+                      <TableRow key={`${w.cluster}/${w.namespace}/${w.name}`} hover>
+                        <TableCell style={{ minWidth: 180 }}>
+                          <RouterLink
+                            to={`/catalog/default/component/${w.entityName}`}
+                            style={{ fontWeight: 600, textDecoration: 'none' }}
+                          >
+                            {w.name}
                           </RouterLink>
                           <Typography
                             variant="caption"
                             display="block"
                             color="textSecondary"
                           >
-                            {comp.metadata.name}
+                            {w.gitlabSlug ?? 'Auto-discovered from K8s'}
                           </Typography>
                         </TableCell>
-                        <TableCell>
-                          Component ·{' '}
-                          {comp.metadata.annotations?.[
-                            'idp.internal/architecture-layer'
-                          ] ?? String(comp.spec?.type ?? 'service')}
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          {w.namespace}
                         </TableCell>
-                        <TableCell>
-                          <Chip
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          {w.architectureLayer}
+                        </TableCell>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          <code>{w.version}</code>
+                        </TableCell>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          {w.argoCd?.syncStatus ?? '—'}
+                        </TableCell>
+                        <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
+                          <Button
                             size="small"
-                            color={
-                              prov === 'governed'
-                                ? 'primary'
-                                : prov === 'claimed'
-                                  ? 'secondary'
-                                  : 'default'
-                            }
-                            label={prov}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          {comp.metadata.annotations?.['idp.internal/criticality'] ??
-                            '—'}
-                        </TableCell>
-                        <TableCell>
-                          {live
-                            ? `${live.namespace} · ${live.readyReplicas}/${live.desiredReplicas} pods · ${live.argoCd?.syncStatus ?? 'No Argo'}`
-                            : 'Not deployed in UAT'}
-                        </TableCell>
-                        <TableCell align="right">
-                          <Box display="flex" justifyContent="flex-end" style={{ gap: 6 }}>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              component={RouterLink}
-                              to={`/catalog/default/component/${comp.metadata.name}/kubernetes`}
-                            >
-                              K8s
-                            </Button>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              component={RouterLink}
-                              to={`/catalog/default/component/${comp.metadata.name}/argocd`}
-                            >
-                              Argo CD
-                            </Button>
-                          </Box>
+                            variant="contained"
+                            color="primary"
+                            startIcon={<AssignmentTurnedInIcon />}
+                            onClick={() => openClaimDialog(w)}
+                          >
+                            Claim
+                          </Button>
                         </TableCell>
                       </TableRow>
-                    );
-                  })}
-                  {ownedApis.map(apiEntity => (
-                    <TableRow key={`api-${apiEntity.metadata.name}`} hover>
-                      <TableCell>
-                        <RouterLink
-                          to={`/catalog/default/api/${apiEntity.metadata.name}`}
-                          style={{ fontWeight: 600, textDecoration: 'none' }}
-                        >
-                          {apiEntity.metadata.title ?? apiEntity.metadata.name}
-                        </RouterLink>
-                      </TableCell>
-                      <TableCell>
-                        API ({String(apiEntity.spec?.type ?? 'openapi')})
-                      </TableCell>
-                      <TableCell>
-                        <Chip size="small" color="primary" label="governed" />
-                      </TableCell>
-                      <TableCell>—</TableCell>
-                      <TableCell>OpenAPI Contract</TableCell>
-                      <TableCell align="right">
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          component={RouterLink}
-                          to={`/catalog/default/api/${apiEntity.metadata.name}/definition`}
-                        >
-                          Spec
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {ownedComponents.length === 0 && ownedApis.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={6}>
-                        <Typography variant="body2" color="textSecondary">
-                          No services owned yet.
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            )}
-
-            {tab === 2 && (
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Service</TableCell>
-                    <TableCell>Namespace</TableCell>
-                    <TableCell>Layer</TableCell>
-                    <TableCell>Version</TableCell>
-                    <TableCell>Argo CD</TableCell>
-                    <TableCell align="right">Action</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {unclaimedWorkloads.map(w => (
-                    <TableRow key={`${w.cluster}/${w.namespace}/${w.name}`} hover>
-                      <TableCell>
-                        <RouterLink
-                          to={`/catalog/default/component/${w.entityName}`}
-                          style={{ fontWeight: 600, textDecoration: 'none' }}
-                        >
-                          {w.name}
-                        </RouterLink>
-                        <Typography
-                          variant="caption"
-                          display="block"
-                          color="textSecondary"
-                        >
-                          {w.gitlabSlug ?? 'Auto-discovered from K8s'}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>{w.namespace}</TableCell>
-                      <TableCell>{w.architectureLayer}</TableCell>
-                      <TableCell>
-                        <code>{w.version}</code>
-                      </TableCell>
-                      <TableCell>{w.argoCd?.syncStatus ?? '—'}</TableCell>
-                      <TableCell align="right">
-                        <Button
-                          size="small"
-                          variant="contained"
-                          color="primary"
-                          startIcon={<AssignmentTurnedInIcon />}
-                          onClick={() => openClaimDialog(w)}
-                        >
-                          Claim
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {unclaimedWorkloads.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={6}>
-                        <Typography variant="body2" color="textSecondary">
-                          All discovered services are claimed.
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
+                    ))}
+                    {unclaimedWorkloads.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={6}>
+                          <Typography variant="body2" color="textSecondary">
+                            All discovered services are claimed.
+                          </Typography>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             )}
           </Paper>
         )}

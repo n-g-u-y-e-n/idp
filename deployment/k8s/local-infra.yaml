@@ -1,16 +1,18 @@
-# Local development infrastructure (PostgreSQL 16 + Redis 7) for Kubernetes.
+# Local development infrastructure (PostgreSQL 16 + Redis 7 + HashiCorp Vault dev + Grafana OSS) for Kubernetes.
 # Replaces deployment/compose.yml when running against a local K8s cluster.
 #
-# Both client Services use type: LoadBalancer so OrbStack, Docker Desktop,
-# Rancher Desktop, and k3d expose localhost:5432 and localhost:6379 directly
-# (matching app-config.local.yaml.example) without needing `kubectl port-forward`.
+# Client Services use type: LoadBalancer so OrbStack, Docker Desktop,
+# Rancher Desktop, and k3d expose localhost:5432, localhost:6379, localhost:8200, and localhost:3001
+# directly (matching app-config.yaml & app-config.local.yaml) without needing `kubectl port-forward`.
 # (If using minikube, run `minikube tunnel`; if using kind, install cloud-provider-kind.)
 #
 # Usage:
 #   kubectl apply -f deployment/k8s/local-infra.yaml
 #   kubectl -n idp-system rollout status statefulset/idp-postgres
 #   kubectl -n idp-system rollout status deployment/idp-redis
-#   kubectl -n idp-system get svc idp-postgres idp-redis
+#   kubectl -n idp-system rollout status deployment/idp-vault
+#   kubectl -n idp-system rollout status deployment/idp-grafana
+#   kubectl -n idp-system get svc idp-postgres idp-redis idp-vault idp-grafana
 #
 # Upgrading from an earlier manifest (where StatefulSet serviceName changed):
 #   kubectl -n idp-system delete statefulset idp-postgres   # preserves PVC data
@@ -373,3 +375,561 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 32Mi
+---
+# Local dev HashiCorp Vault (in-memory dev mode, seeded with sample UAT KV v2 paths)
+# Matches app-config.yaml defaults: baseUrl=http://localhost:8200, token=dev-placeholder, kvVersion=2, secretEngine=secrets
+apiVersion: v1
+kind: Service
+metadata:
+  name: idp-vault
+  namespace: idp-system
+  labels:
+    app: idp-vault
+    app.kubernetes.io/name: idp-vault
+    app.kubernetes.io/component: secrets
+    app.kubernetes.io/part-of: backstage-idp
+spec:
+  type: LoadBalancer
+  selector:
+    app: idp-vault
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8200
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: idp-vault
+  namespace: idp-system
+  labels:
+    app: idp-vault
+    app.kubernetes.io/name: idp-vault
+    app.kubernetes.io/component: secrets
+    app.kubernetes.io/part-of: backstage-idp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: idp-vault
+  template:
+    metadata:
+      labels:
+        app: idp-vault
+        app.kubernetes.io/name: idp-vault
+        app.kubernetes.io/component: secrets
+        app.kubernetes.io/part-of: backstage-idp
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 15
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: vault
+          image: hashicorp/vault:1.18
+          imagePullPolicy: IfNotPresent
+          command:
+            - vault
+            - server
+            - -dev
+            - -dev-root-token-id=dev-placeholder
+            - -dev-listen-address=0.0.0.0:8200
+          env:
+            - name: HOME
+              value: /tmp
+            - name: VAULT_ADDR
+              value: http://127.0.0.1:8200
+            - name: VAULT_TOKEN
+              value: dev-placeholder
+          ports:
+            - name: http
+              containerPort: 8200
+              protocol: TCP
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - |
+                    i=0
+                    while [ "$i" -lt 30 ]; do
+                      if vault status >/dev/null 2>&1; then
+                        break
+                      fi
+                      i=$((i + 1))
+                      sleep 1
+                    done
+                    vault secrets enable -path=secrets kv-v2 >/dev/null 2>&1 || true
+                    # Allow Backstage local dev/backend origins to embed the Vault UI as a micro-frontend
+                    vault write sys/config/ui/headers/Content-Security-Policy \
+                      values="default-src 'none'; connect-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'unsafe-inline' 'self'; form-action 'none'; frame-ancestors 'self' http://localhost:3000 http://localhost:7007; font-src 'self'" >/dev/null 2>&1 || true
+                    for mount in secrets secret; do
+                      vault kv put "$mount/uat/payment/payment-process-api/db-credentials" \
+                        host="idp-postgres.idp-system.svc.cluster.local" \
+                        database="payment_uat" \
+                        username="payment_svc" \
+                        password="demo-local-only-not-real" >/dev/null 2>&1 || true
+                      vault kv put "$mount/uat/payment/payment-process-api/kafka-client" \
+                        brokers="integration-kafka-uat:9092" \
+                        client_id="payment-process-api-uat" \
+                        sasl_mechanism="SCRAM-SHA-512" >/dev/null 2>&1 || true
+                      vault kv put "$mount/uat/payment/payment-process-api/napas-gateway" \
+                        endpoint="https://napas-sandbox.internal/v1" \
+                        key_alias="napas-uat-2026" >/dev/null 2>&1 || true
+                      vault kv put "$mount/uat/atomic/core-payment-system-api/t24-service-account" \
+                        endpoint="https://t24-uat.internal/api" \
+                        service_account="svc-core-payment-uat" >/dev/null 2>&1 || true
+                      vault kv put "$mount/uat/atomic/core-payment-system-api/kafka-tls" \
+                        keystore_alias="core-payment-uat" \
+                        truststore_version="2026.1" >/dev/null 2>&1 || true
+                    done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            httpGet:
+              path: /v1/sys/health
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /v1/sys/health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /v1/sys/health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 2
+            failureThreshold: 3
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+---
+# Local dev Grafana OSS (iframe embedding + anonymous Viewer enabled, seeded with Payment Hub dashboards)
+# Matches app-config.yaml defaults: grafana.domain=http://localhost:3001, proxy /grafana/api -> http://localhost:3001
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: idp-grafana-provisioning
+  namespace: idp-system
+  labels:
+    app: idp-grafana
+    app.kubernetes.io/name: idp-grafana
+    app.kubernetes.io/component: observability
+    app.kubernetes.io/part-of: backstage-idp
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: TestData
+        type: grafana-testdata-datasource
+        uid: testdata
+        access: proxy
+        isDefault: true
+        editable: true
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: Payment Hub UAT
+        orgId: 1
+        folder: Payment Hub
+        type: file
+        disableDeletion: false
+        editable: true
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: idp-grafana-dashboards
+  namespace: idp-system
+  labels:
+    app: idp-grafana
+    app.kubernetes.io/name: idp-grafana
+    app.kubernetes.io/component: observability
+    app.kubernetes.io/part-of: backstage-idp
+data:
+  payment-process-api.json: |
+    {
+      "uid": "payment-process-api-overview",
+      "title": "Payment Process API — UAT Overview",
+      "tags": ["payment-process-api", "payment-hub", "uat"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "30s",
+      "time": { "from": "now-1h", "to": "now" },
+      "panels": [
+        {
+          "id": 1,
+          "type": "timeseries",
+          "title": "Request Throughput (TPS)",
+          "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
+          "datasource": { "type": "grafana-testdata-datasource", "uid": "testdata" },
+          "targets": [
+            {
+              "refId": "A",
+              "scenarioId": "random_walk",
+              "alias": "POST /v1/payments",
+              "startValue": 140,
+              "min": 80,
+              "max": 260,
+              "spread": 18
+            },
+            {
+              "refId": "B",
+              "scenarioId": "random_walk",
+              "alias": "GET /v1/payments/{id}",
+              "startValue": 95,
+              "min": 40,
+              "max": 180,
+              "spread": 12
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "type": "timeseries",
+          "title": "Latency p50 / p95 (ms)",
+          "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
+          "datasource": { "type": "grafana-testdata-datasource", "uid": "testdata" },
+          "fieldConfig": { "defaults": { "unit": "ms" } },
+          "targets": [
+            {
+              "refId": "A",
+              "scenarioId": "random_walk",
+              "alias": "p95",
+              "startValue": 185,
+              "min": 90,
+              "max": 420,
+              "spread": 25
+            },
+            {
+              "refId": "B",
+              "scenarioId": "random_walk",
+              "alias": "p50",
+              "startValue": 65,
+              "min": 30,
+              "max": 140,
+              "spread": 10
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "5xx Error Rate (%)",
+          "gridPos": { "h": 6, "w": 8, "x": 0, "y": 9 },
+          "datasource": { "type": "grafana-testdata-datasource", "uid": "testdata" },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "decimals": 2,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "green", "value": null },
+                  { "color": "orange", "value": 1 },
+                  { "color": "red", "value": 3 }
+                ]
+              }
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "scenarioId": "random_walk",
+              "alias": "5xx %",
+              "startValue": 0.18,
+              "min": 0,
+              "max": 1.2,
+              "spread": 0.08
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "JVM Heap Usage (MiB)",
+          "gridPos": { "h": 6, "w": 16, "x": 8, "y": 9 },
+          "datasource": { "type": "grafana-testdata-datasource", "uid": "testdata" },
+          "fieldConfig": { "defaults": { "unit": "decmbytes" } },
+          "targets": [
+            {
+              "refId": "A",
+              "scenarioId": "random_walk",
+              "alias": "payment-process-api-uat-0",
+              "startValue": 420,
+              "min": 280,
+              "max": 780,
+              "spread": 22
+            }
+          ]
+        }
+      ]
+    }
+  core-payment-system-api.json: |
+    {
+      "uid": "core-payment-system-api-overview",
+      "title": "Core Payment System API — T24 & Napas",
+      "tags": ["core-payment-system-api", "payment-hub", "uat"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "30s",
+      "time": { "from": "now-1h", "to": "now" },
+      "panels": [
+        {
+          "id": 1,
+          "type": "timeseries",
+          "title": "Core Ledger Postings / sec",
+          "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
+          "datasource": { "type": "grafana-testdata-datasource", "uid": "testdata" },
+          "targets": [
+            {
+              "refId": "A",
+              "scenarioId": "random_walk",
+              "alias": "T24 Ledger",
+              "startValue": 115,
+              "min": 60,
+              "max": 220,
+              "spread": 15
+            },
+            {
+              "refId": "B",
+              "scenarioId": "random_walk",
+              "alias": "Napas Settlement",
+              "startValue": 72,
+              "min": 30,
+              "max": 150,
+              "spread": 10
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "type": "timeseries",
+          "title": "Upstream Adapter Latency (ms)",
+          "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
+          "datasource": { "type": "grafana-testdata-datasource", "uid": "testdata" },
+          "fieldConfig": { "defaults": { "unit": "ms" } },
+          "targets": [
+            {
+              "refId": "A",
+              "scenarioId": "random_walk",
+              "alias": "T24 Adapter p95",
+              "startValue": 240,
+              "min": 120,
+              "max": 520,
+              "spread": 30
+            },
+            {
+              "refId": "B",
+              "scenarioId": "random_walk",
+              "alias": "Napas Gateway p95",
+              "startValue": 145,
+              "min": 80,
+              "max": 340,
+              "spread": 18
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "Kafka Consumer Lag (messages)",
+          "gridPos": { "h": 6, "w": 24, "x": 0, "y": 9 },
+          "datasource": { "type": "grafana-testdata-datasource", "uid": "testdata" },
+          "targets": [
+            {
+              "refId": "A",
+              "scenarioId": "random_walk",
+              "alias": "payment.settlement.events",
+              "startValue": 14,
+              "min": 0,
+              "max": 120,
+              "spread": 8
+            }
+          ]
+        }
+      ]
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: idp-grafana
+  namespace: idp-system
+  labels:
+    app: idp-grafana
+    app.kubernetes.io/name: idp-grafana
+    app.kubernetes.io/component: observability
+    app.kubernetes.io/part-of: backstage-idp
+spec:
+  type: LoadBalancer
+  selector:
+    app: idp-grafana
+  ports:
+    - name: http
+      protocol: TCP
+      port: 3001
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: idp-grafana
+  namespace: idp-system
+  labels:
+    app: idp-grafana
+    app.kubernetes.io/name: idp-grafana
+    app.kubernetes.io/component: observability
+    app.kubernetes.io/part-of: backstage-idp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: idp-grafana
+  template:
+    metadata:
+      labels:
+        app: idp-grafana
+        app.kubernetes.io/name: idp-grafana
+        app.kubernetes.io/component: observability
+        app.kubernetes.io/part-of: backstage-idp
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 15
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        runAsGroup: 472
+        fsGroup: 472
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: grafana
+          image: grafana/grafana-oss:11.6.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: GF_SECURITY_ALLOW_EMBEDDING
+              value: 'true'
+            - name: GF_SECURITY_COOKIE_SAMESITE
+              value: lax
+            - name: GF_SECURITY_ADMIN_USER
+              value: admin
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              value: admin
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: 'true'
+            - name: GF_AUTH_ANONYMOUS_ORG_ROLE
+              value: Viewer
+            - name: GF_USERS_DEFAULT_THEME
+              value: light
+            - name: GF_ANALYTICS_REPORTING_ENABLED
+              value: 'false'
+            - name: GF_ANALYTICS_CHECK_FOR_UPDATES
+              value: 'false'
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: grafana-data
+              mountPath: /var/lib/grafana
+            - name: grafana-provisioning-datasources
+              mountPath: /etc/grafana/provisioning/datasources/datasources.yaml
+              subPath: datasources.yaml
+              readOnly: true
+            - name: grafana-provisioning-dashboards
+              mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml
+              subPath: dashboards.yaml
+              readOnly: true
+            - name: grafana-dashboards
+              mountPath: /var/lib/grafana/dashboards
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+      volumes:
+        - name: grafana-data
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: grafana-provisioning-datasources
+          configMap:
+            name: idp-grafana-provisioning
+        - name: grafana-provisioning-dashboards
+          configMap:
+            name: idp-grafana-provisioning
+        - name: grafana-dashboards
+          configMap:
+            name: idp-grafana-dashboards
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

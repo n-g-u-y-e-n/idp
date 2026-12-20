@@ -14,6 +14,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -149,32 +150,38 @@ export const OperationsHubPage = () => {
               <Typography variant="h6" gutterBottom>
                 Jira Issues
               </Typography>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Key</TableCell>
-                    <TableCell>Summary</TableCell>
-                    <TableCell>Status</TableCell>
-                    <TableCell>Priority</TableCell>
-                    <TableCell>Project</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {issues.map(issue => (
-                    <TableRow key={issue.key}>
-                      <TableCell>
-                        <strong>{issue.key}</strong>
-                      </TableCell>
-                      <TableCell>{issue.summary}</TableCell>
-                      <TableCell>
-                        <Chip size="small" label={issue.status} />
-                      </TableCell>
-                      <TableCell>{issue.priority}</TableCell>
-                      <TableCell>{issue.project}</TableCell>
+              <TableContainer style={{ overflowX: 'auto' }}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Key</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Summary</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Status</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Priority</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Project</TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHead>
+                  <TableBody>
+                    {issues.map(issue => (
+                      <TableRow key={issue.key}>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          <strong>{issue.key}</strong>
+                        </TableCell>
+                        <TableCell>{issue.summary}</TableCell>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          <Chip size="small" label={issue.status} />
+                        </TableCell>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          {issue.priority}
+                        </TableCell>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          {issue.project}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             </Paper>
           </Box>
         )}
@@ -205,32 +212,38 @@ export const OperationsHubPage = () => {
               <Typography variant="h6" gutterBottom>
                 Findings
               </Typography>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Severity</TableCell>
-                    <TableCell>Product</TableCell>
-                    <TableCell>Title</TableCell>
-                    <TableCell>CVE</TableCell>
-                    <TableCell>Age</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {dojo.findings.map(f => (
-                    <TableRow key={f.id}>
-                      <TableCell>
-                        <Chip size="small" label={f.severity} />
-                      </TableCell>
-                      <TableCell>{f.product}</TableCell>
-                      <TableCell>{f.title}</TableCell>
-                      <TableCell>{f.cve ?? '—'}</TableCell>
-                      <TableCell>
-                        {f.ageDays}d {f.overdue ? '(Overdue)' : ''}
-                      </TableCell>
+              <TableContainer style={{ overflowX: 'auto' }}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Severity</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Product</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Title</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>CVE</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Age</TableCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHead>
+                  <TableBody>
+                    {dojo.findings.map(f => (
+                      <TableRow key={f.id}>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          <Chip size="small" label={f.severity} />
+                        </TableCell>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          {f.product}
+                        </TableCell>
+                        <TableCell>{f.title}</TableCell>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          {f.cve ?? '—'}
+                        </TableCell>
+                        <TableCell style={{ whiteSpace: 'nowrap' }}>
+                          {f.ageDays}d {f.overdue ? '(Overdue)' : ''}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             </Paper>
           </Box>
         )}
@@ -279,28 +292,36 @@ export const OperationsHubPage = () => {
               </Button>
             </Box>
 
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Timestamp</TableCell>
-                  <TableCell>Level</TableCell>
-                  <TableCell>Correlation ID</TableCell>
-                  <TableCell>Message</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {logResults.map((entry, idx) => (
-                  <TableRow key={`${entry.timestamp}-${idx}`}>
-                    <TableCell>{entry.timestamp}</TableCell>
-                    <TableCell>
-                      <Chip size="small" label={entry.level} />
+            <TableContainer style={{ overflowX: 'auto' }}>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Timestamp</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Level</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>
+                      Correlation ID
                     </TableCell>
-                    <TableCell>{entry.correlationId ?? '—'}</TableCell>
-                    <TableCell>{entry.message}</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Message</TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {logResults.map((entry, idx) => (
+                    <TableRow key={`${entry.timestamp}-${idx}`}>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                        {entry.timestamp}
+                      </TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                        <Chip size="small" label={entry.level} />
+                      </TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                        {entry.correlationId ?? '—'}
+                      </TableCell>
+                      <TableCell>{entry.message}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           </Paper>
         )}
 
@@ -318,8 +339,8 @@ export const OperationsHubPage = () => {
                 { label: 'Evicted Keys', value: String(redis.evictedKeys) },
                 { label: 'Role', value: redis.role },
               ].map(stat => (
-                <Grid item xs={6} md={2} key={stat.label}>
-                  <Card variant="outlined">
+                <Grid item xs={6} sm={4} md={2} key={stat.label}>
+                  <Card variant="outlined" style={{ height: '100%' }}>
                     <CardContent>
                       <Typography variant="h6" color="primary">
                         {stat.value}

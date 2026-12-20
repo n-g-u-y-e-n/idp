@@ -24,6 +24,10 @@ import {
   UserConnectionsStore,
   UserConnectionSummary,
 } from './store';
+import {
+  buildEmptyJiraWorklogStats,
+  fetchUserJiraWorklogStats,
+} from './jiraWorklogService';
 
 export const userConnectionsReadPermission = createPermission({
   name: 'user.connections.read',
@@ -362,6 +366,38 @@ export async function createUserConnectionsRouter(
     });
 
     res.json(toSummary(meta));
+  });
+
+  router.get('/jira/worklog-stats', async (req, res) => {
+    const userEntityRef = await requireUser(req, userConnectionsReadPermission);
+    const parsedDays = Number(req.query.days ?? 7);
+    const windowDays = Number.isFinite(parsedDays)
+      ? Math.min(Math.max(Math.trunc(parsedDays), 1), 90)
+      : 7;
+
+    const jiraMeta = providerMap.get('jira')!;
+    const decrypted = await store.getDecrypted(
+      userEntityRef,
+      'jira',
+      jiraMeta.defaultBaseUrl,
+    );
+
+    if (!decrypted) {
+      res.json(buildEmptyJiraWorklogStats(windowDays, 'NOT_CONFIGURED'));
+      return;
+    }
+
+    const stats = await fetchUserJiraWorklogStats(decrypted, windowDays);
+    if (stats.status !== decrypted.status) {
+      await store.updateStatus({
+        userEntityRef,
+        provider: 'jira',
+        status: stats.status,
+        lastError: stats.error ?? null,
+      });
+    }
+
+    res.json(stats);
   });
 
   return router;

@@ -37,34 +37,38 @@ interface FormDraft {
 function statusChipStyle(status: ConnectionStatus) {
   if (status === 'CONNECTED') {
     return {
-      backgroundColor: 'rgba(46, 125, 50, 0.14)',
-      color: '#2e7d32',
+      backgroundColor: 'var(--bui-bg-success, rgba(46, 125, 50, 0.2))',
+      color: 'var(--bui-fg-success, #4caf50)',
       fontWeight: 600,
     };
   }
   if (status === 'NOT_CONFIGURED') {
     return {
-      backgroundColor: 'rgba(120, 120, 120, 0.14)',
-      color: '#666',
+      backgroundColor: 'var(--bui-bg-neutral-2, rgba(160, 160, 160, 0.2))',
+      color: 'var(--bui-fg-secondary, #b0b0b0)',
       fontWeight: 600,
     };
   }
   if (status === 'UNAVAILABLE') {
     return {
-      backgroundColor: 'rgba(237, 108, 2, 0.14)',
-      color: '#ed6c02',
+      backgroundColor: 'var(--bui-bg-warning, rgba(237, 108, 2, 0.2))',
+      color: 'var(--bui-fg-warning, #ff9800)',
       fontWeight: 600,
     };
   }
   return {
-    backgroundColor: 'rgba(211, 47, 47, 0.14)',
-    color: '#d32f2f',
+    backgroundColor: 'var(--bui-bg-danger, rgba(211, 47, 47, 0.2))',
+    color: 'var(--bui-fg-danger, #f44336)',
     fontWeight: 600,
   };
 }
 
 export const UserConnectionsPanel = () => {
   const api = useApi(userConnectionsApiRef);
+  const highlightedProvider =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('provider')
+      : null;
 
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<UserConnectionItem[]>([]);
@@ -238,35 +242,51 @@ export const UserConnectionsPanel = () => {
           };
           const isBusy = busyProvider === item.provider;
           const msg = feedback[item.provider];
+          const isHighlighted = highlightedProvider === item.provider;
 
           return (
             <Grid item xs={12} md={6} key={item.provider}>
-              <Card variant="outlined" style={{ height: '100%' }}>
-                <CardContent>
+              <Card
+                variant="outlined"
+                style={{
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  borderColor: isHighlighted ? '#1976d2' : undefined,
+                  borderWidth: isHighlighted ? 2 : 1,
+                }}
+              >
+                <CardContent style={{ flexGrow: 1, paddingBottom: 16 }}>
                   <Box
                     display="flex"
                     justifyContent="space-between"
                     alignItems="center"
+                    style={{ gap: 8 }}
                     mb={1}
                   >
                     <Typography variant="h6">{item.label}</Typography>
                     <Chip
                       size="small"
                       label={item.status}
-                      style={statusChipStyle(item.status)}
+                      style={{ ...statusChipStyle(item.status), flexShrink: 0 }}
                     />
                   </Box>
-                  <Typography variant="body2" color="textSecondary" paragraph>
+                  <Typography
+                    variant="body2"
+                    color="textSecondary"
+                    style={{ marginBottom: 16 }}
+                  >
                     {item.description}
                   </Typography>
 
                   {item.configured && (
                     <Box
-                      mb={1.5}
-                      p={1}
+                      mb={2}
+                      p={1.25}
                       style={{
                         borderRadius: 6,
-                        backgroundColor: 'rgba(0,0,0,0.04)',
+                        backgroundColor:
+                          'var(--bui-bg-neutral-1-hover, rgba(255, 255, 255, 0.05))',
                       }}
                     >
                       <Typography variant="caption" display="block">
@@ -287,7 +307,7 @@ export const UserConnectionsPanel = () => {
                     </Box>
                   )}
 
-                  <Box display="flex" flexDirection="column" style={{ gap: 10 }}>
+                  <Box display="flex" flexDirection="column" style={{ gap: 14 }}>
                     <TextField
                       size="small"
                       variant="outlined"
@@ -345,7 +365,14 @@ export const UserConnectionsPanel = () => {
                   )}
                 </CardContent>
 
-                <CardActions style={{ padding: '0 16px 16px', gap: 8 }}>
+                <CardActions
+                  style={{
+                    padding: '12px 16px',
+                    gap: 8,
+                    borderTop:
+                      '1px solid var(--bui-border-1, rgba(255, 255, 255, 0.1))',
+                  }}
+                >
                   <Button
                     size="small"
                     variant="contained"
@@ -385,6 +412,12 @@ export const UserConnectionsPanel = () => {
     </Box>
   );
 };
+
+export const UserConnectionsSettingsTab = () => (
+  <Box p={3} style={{ boxSizing: 'border-box', width: '100%' }}>
+    <UserConnectionsPanel />
+  </Box>
+);
 
 export const UserConnectionsPage = () => (
   <Page themeId="tool">

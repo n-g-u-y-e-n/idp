@@ -13,6 +13,8 @@ import { authModule } from './modules/auth';
 import { navModule } from './modules/nav';
 import { homeModule } from './modules/home';
 import { argocdModule } from './modules/argocd';
+import { vaultModule } from './modules/vault';
+import { grafanaModule } from './modules/grafana';
 
 export default createApp({
   features: [
@@ -28,6 +30,8 @@ export default createApp({
     userConnectionsPlugin,
     authModule,
     argocdModule,
+    vaultModule,
+    grafanaModule,
     navModule,
     homeModule,
   ],

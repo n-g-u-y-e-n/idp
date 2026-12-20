@@ -16,6 +16,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField,
@@ -55,11 +56,15 @@ function StatusChip({ value }: { value: string }) {
     return (
       <Chip
         size="small"
-        icon={<CheckCircleIcon style={{ color: '#2e7d32' }} />}
+        icon={
+          <CheckCircleIcon
+            style={{ color: 'var(--bui-fg-success, #4caf50)' }}
+          />
+        }
         label={value}
         style={{
-          backgroundColor: 'rgba(46, 125, 50, 0.14)',
-          color: '#2e7d32',
+          backgroundColor: 'var(--bui-bg-success, rgba(46, 125, 50, 0.2))',
+          color: 'var(--bui-fg-success, #4caf50)',
           fontWeight: 600,
         }}
       />
@@ -69,11 +74,13 @@ function StatusChip({ value }: { value: string }) {
     return (
       <Chip
         size="small"
-        icon={<WarningIcon style={{ color: '#ed6c02' }} />}
+        icon={
+          <WarningIcon style={{ color: 'var(--bui-fg-warning, #ff9800)' }} />
+        }
         label={value}
         style={{
-          backgroundColor: 'rgba(237, 108, 2, 0.14)',
-          color: '#ed6c02',
+          backgroundColor: 'var(--bui-bg-warning, rgba(237, 108, 2, 0.2))',
+          color: 'var(--bui-fg-warning, #ff9800)',
           fontWeight: 600,
         }}
       />
@@ -82,11 +89,11 @@ function StatusChip({ value }: { value: string }) {
   return (
     <Chip
       size="small"
-      icon={<ErrorIcon style={{ color: '#d32f2f' }} />}
+      icon={<ErrorIcon style={{ color: 'var(--bui-fg-danger, #f44336)' }} />}
       label={value}
       style={{
-        backgroundColor: 'rgba(211, 47, 47, 0.14)',
-        color: '#d32f2f',
+        backgroundColor: 'var(--bui-bg-danger, rgba(211, 47, 47, 0.2))',
+        color: 'var(--bui-fg-danger, #f44336)',
         fontWeight: 600,
       }}
     />
@@ -214,13 +221,19 @@ export const UatK8sExplorerPage = () => {
 
         <Box
           display="flex"
-          justifyContent="space-between"
           alignItems="center"
           mb={2}
           flexWrap="wrap"
-          style={{ gap: 12 }}
+          style={{ gap: 16 }}
         >
-          <Grid container spacing={2} style={{ flex: 1 }}>
+          <Box
+            style={{
+              flex: '1 1 600px',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+              gap: 12,
+            }}
+          >
             {[
               {
                 label: 'Clusters',
@@ -243,20 +256,18 @@ export const UatK8sExplorerPage = () => {
                 value: `${summary.observedCount}`,
               },
             ].map(item => (
-              <Grid item xs={6} sm={4} md={2} key={item.label}>
-                <Card variant="outlined">
-                  <CardContent style={{ padding: 12 }}>
-                    <Typography variant="h6" color="primary">
-                      {item.value}
-                    </Typography>
-                    <Typography variant="caption" color="textSecondary">
-                      {item.label}
-                    </Typography>
-                  </CardContent>
-                </Card>
-              </Grid>
+              <Card variant="outlined" key={item.label}>
+                <CardContent style={{ padding: 12 }}>
+                  <Typography variant="h6" color="primary">
+                    {item.value}
+                  </Typography>
+                  <Typography variant="caption" color="textSecondary" noWrap display="block">
+                    {item.label}
+                  </Typography>
+                </CardContent>
+              </Card>
             ))}
-          </Grid>
+          </Box>
 
           <Button
             variant="outlined"
@@ -264,6 +275,7 @@ export const UatK8sExplorerPage = () => {
             startIcon={<RefreshIcon />}
             onClick={loadData}
             disabled={loading}
+            style={{ flexShrink: 0 }}
           >
             Refresh
           </Button>
@@ -337,303 +349,360 @@ export const UatK8sExplorerPage = () => {
               </Select>
             </Box>
 
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Workload</TableCell>
-                  <TableCell>Namespace</TableCell>
-                  <TableCell>Version</TableCell>
-                  <TableCell>Replicas</TableCell>
-                  <TableCell>Services</TableCell>
-                  <TableCell>Argo CD</TableCell>
-                  <TableCell>Provenance</TableCell>
-                  <TableCell>Owner</TableCell>
-                  <TableCell align="right">Details</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {filteredWorkloads.map(w => {
-                  const rowKey = `${w.cluster}/${w.namespace}/${w.name}`;
-                  const isOpen = expandedKey === rowKey;
-                  return (
-                    <Fragment key={rowKey}>
-                      <TableRow hover>
-                        <TableCell>
-                          <RouterLink
-                            to={`/catalog/default/component/${w.entityName}`}
-                            style={{ fontWeight: 600, textDecoration: 'none' }}
-                          >
-                            {w.name}
-                          </RouterLink>
-                          <Typography
-                            variant="caption"
-                            display="block"
-                            color="textSecondary"
-                          >
-                            {w.architectureLayer} · {w.cluster}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Chip size="small" variant="outlined" label={w.namespace} />
-                        </TableCell>
-                        <TableCell>
-                          <code>{w.version}</code>
-                        </TableCell>
-                        <TableCell>
-                          <strong>
-                            {w.readyReplicas}/{w.desiredReplicas}
-                          </strong>
-                        </TableCell>
-                        <TableCell>
-                          {w.services.length > 0
-                            ? w.services
-                                .map(s => `${s.name} (${s.ports.join(', ')})`)
-                                .join('; ')
-                            : '—'}
-                        </TableCell>
-                        <TableCell>
-                          {w.argoCd ? (
-                            <StatusChip value={w.argoCd.syncStatus} />
-                          ) : (
-                            '—'
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            size="small"
-                            color={provenanceColor(w.provenance)}
-                            label={w.provenance}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          {w.owner === 'unassigned' ? (
-                            <RouterLink to="/squads">Unclaimed → Claim</RouterLink>
-                          ) : (
-                            w.owner.replace('group:default/', '')
-                          )}
-                        </TableCell>
-                        <TableCell align="right">
-                          <Button
-                            size="small"
-                            endIcon={
-                              isOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />
-                            }
-                            onClick={() =>
-                              setExpandedKey(isOpen ? null : rowKey)
-                            }
-                          >
-                            Inspect
-                          </Button>
-                        </TableCell>
-                      </TableRow>
+            <TableContainer style={{ overflowX: 'auto' }}>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Workload</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Namespace</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Version</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Replicas</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Services</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Argo CD</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Provenance</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Owner</TableCell>
+                    <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
+                      Details
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {filteredWorkloads.map(w => {
+                    const rowKey = `${w.cluster}/${w.namespace}/${w.name}`;
+                    const isOpen = expandedKey === rowKey;
+                    return (
+                      <Fragment key={rowKey}>
+                        <TableRow hover>
+                          <TableCell style={{ minWidth: 180 }}>
+                            <RouterLink
+                              to={`/catalog/default/component/${w.entityName}`}
+                              style={{
+                                fontWeight: 600,
+                                textDecoration: 'none',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {w.name}
+                            </RouterLink>
+                            <Typography
+                              variant="caption"
+                              display="block"
+                              color="textSecondary"
+                              style={{ whiteSpace: 'nowrap' }}
+                            >
+                              {w.architectureLayer} · {w.cluster}
+                            </Typography>
+                          </TableCell>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            <Chip size="small" variant="outlined" label={w.namespace} />
+                          </TableCell>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            <code>{w.version}</code>
+                          </TableCell>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            <strong>
+                              {w.readyReplicas}/{w.desiredReplicas}
+                            </strong>
+                          </TableCell>
+                          <TableCell style={{ minWidth: 160 }}>
+                            {w.services.length > 0
+                              ? w.services
+                                  .map(s => `${s.name} (${s.ports.join(', ')})`)
+                                  .join('; ')
+                              : '—'}
+                          </TableCell>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            {w.argoCd ? (
+                              <StatusChip value={w.argoCd.syncStatus} />
+                            ) : (
+                              '—'
+                            )}
+                          </TableCell>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            <Chip
+                              size="small"
+                              color={provenanceColor(w.provenance)}
+                              label={w.provenance}
+                            />
+                          </TableCell>
+                          <TableCell style={{ whiteSpace: 'nowrap' }}>
+                            {w.owner === 'unassigned' ? (
+                              <RouterLink to="/squads">Unclaimed → Claim</RouterLink>
+                            ) : (
+                              w.owner.replace('group:default/', '')
+                            )}
+                          </TableCell>
+                          <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
+                            <Button
+                              size="small"
+                              style={{ whiteSpace: 'nowrap' }}
+                              endIcon={
+                                isOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />
+                              }
+                              onClick={() =>
+                                setExpandedKey(isOpen ? null : rowKey)
+                              }
+                            >
+                              Inspect
+                            </Button>
+                          </TableCell>
+                        </TableRow>
 
-                      <TableRow>
-                        <TableCell
-                          colSpan={9}
-                          style={{ paddingBottom: 0, paddingTop: 0 }}
-                        >
-                          <Collapse in={isOpen} timeout="auto" unmountOnExit>
-                            <Box p={2} bgcolor="rgba(0,0,0,0.03)">
-                              <Grid container spacing={2}>
-                                <Grid item xs={12} md={6}>
-                                  <Typography variant="subtitle2" gutterBottom>
-                                    Pods ({w.pods.length})
-                                  </Typography>
-                                  <Table size="small">
-                                    <TableHead>
-                                      <TableRow>
-                                        <TableCell>Pod</TableCell>
-                                        <TableCell>Phase</TableCell>
-                                        <TableCell>Ready</TableCell>
-                                        <TableCell>IP</TableCell>
-                                        <TableCell>Restarts</TableCell>
-                                      </TableRow>
-                                    </TableHead>
-                                    <TableBody>
-                                      {w.pods.map(p => (
-                                        <TableRow key={p.name}>
-                                          <TableCell>
-                                            <code>{p.name}</code>
-                                          </TableCell>
-                                          <TableCell>
-                                            <StatusChip value={p.phase} />
-                                          </TableCell>
-                                          <TableCell>{p.ready}</TableCell>
-                                          <TableCell>{p.podIP}</TableCell>
-                                          <TableCell>{p.restarts}</TableCell>
-                                        </TableRow>
-                                      ))}
-                                    </TableBody>
-                                  </Table>
-                                </Grid>
+                        <TableRow>
+                          <TableCell
+                            colSpan={9}
+                            style={{
+                              paddingBottom: 0,
+                              paddingTop: 0,
+                              borderBottom: isOpen ? undefined : 'none',
+                            }}
+                          >
+                            <Collapse in={isOpen} timeout="auto" unmountOnExit>
+                              <Box
+                                p={2}
+                                style={{
+                                  backgroundColor:
+                                    'var(--bui-bg-neutral-1-hover, rgba(255, 255, 255, 0.04))',
+                                  maxWidth: '100%',
+                                  overflow: 'hidden',
+                                }}
+                              >
+                                <Grid container spacing={2}>
+                                  <Grid item xs={12} lg={7}>
+                                    <Typography variant="subtitle2" gutterBottom>
+                                      Pods ({w.pods.length})
+                                    </Typography>
+                                    <TableContainer style={{ overflowX: 'auto' }}>
+                                      <Table size="small">
+                                        <TableHead>
+                                          <TableRow>
+                                            <TableCell style={{ whiteSpace: 'nowrap' }}>
+                                              Pod
+                                            </TableCell>
+                                            <TableCell style={{ whiteSpace: 'nowrap' }}>
+                                              Phase
+                                            </TableCell>
+                                            <TableCell style={{ whiteSpace: 'nowrap' }}>
+                                              Ready
+                                            </TableCell>
+                                            <TableCell style={{ whiteSpace: 'nowrap' }}>
+                                              IP
+                                            </TableCell>
+                                            <TableCell style={{ whiteSpace: 'nowrap' }}>
+                                              Restarts
+                                            </TableCell>
+                                          </TableRow>
+                                        </TableHead>
+                                        <TableBody>
+                                          {w.pods.map(p => (
+                                            <TableRow key={p.name}>
+                                              <TableCell style={{ whiteSpace: 'nowrap' }}>
+                                                <code>{p.name}</code>
+                                              </TableCell>
+                                              <TableCell style={{ whiteSpace: 'nowrap' }}>
+                                                <StatusChip value={p.phase} />
+                                              </TableCell>
+                                              <TableCell style={{ whiteSpace: 'nowrap' }}>
+                                                {p.ready}
+                                              </TableCell>
+                                              <TableCell style={{ whiteSpace: 'nowrap' }}>
+                                                {p.podIP}
+                                              </TableCell>
+                                              <TableCell style={{ whiteSpace: 'nowrap' }}>
+                                                {p.restarts}
+                                              </TableCell>
+                                            </TableRow>
+                                          ))}
+                                        </TableBody>
+                                      </Table>
+                                    </TableContainer>
+                                  </Grid>
 
-                                <Grid item xs={12} md={6}>
-                                  <Typography variant="subtitle2" gutterBottom>
-                                    ConfigMaps &amp; Routing
-                                  </Typography>
-                                  {w.configMaps.map(cm => (
-                                    <Box key={cm.name} mb={1}>
-                                      <Typography variant="caption" color="textSecondary">
-                                        ConfigMap: <strong>{cm.name}</strong>
-                                      </Typography>
-                                      <Box
-                                        display="flex"
-                                        flexWrap="wrap"
-                                        style={{ gap: 4 }}
-                                        mt={0.5}
-                                      >
-                                        {cm.keys.map(k => (
-                                          <Chip
-                                            key={k}
-                                            size="small"
-                                            variant="outlined"
-                                            label={k}
-                                          />
+                                  <Grid item xs={12} lg={5}>
+                                    <Typography variant="subtitle2" gutterBottom>
+                                      ConfigMaps &amp; Routing
+                                    </Typography>
+                                    {w.configMaps.map(cm => (
+                                      <Box key={cm.name} mb={1}>
+                                        <Typography variant="caption" color="textSecondary">
+                                          ConfigMap: <strong>{cm.name}</strong>
+                                        </Typography>
+                                        <Box
+                                          display="flex"
+                                          flexWrap="wrap"
+                                          style={{ gap: 4 }}
+                                          mt={0.5}
+                                        >
+                                          {cm.keys.map(k => (
+                                            <Chip
+                                              key={k}
+                                              size="small"
+                                              variant="outlined"
+                                              label={k}
+                                            />
+                                          ))}
+                                        </Box>
+                                      </Box>
+                                    ))}
+                                    {w.istioVirtualServices.length > 0 && (
+                                      <Box mt={1}>
+                                        <Typography variant="caption" color="textSecondary">
+                                          Istio VirtualServices:
+                                        </Typography>
+                                        {w.istioVirtualServices.map(vs => (
+                                          <Typography
+                                            key={vs.name}
+                                            variant="body2"
+                                          >
+                                            <strong>{vs.hosts.join(', ')}</strong> (
+                                            {vs.paths.join(', ')})
+                                          </Typography>
                                         ))}
                                       </Box>
-                                    </Box>
-                                  ))}
-                                  {w.istioVirtualServices.length > 0 && (
-                                    <Box mt={1}>
-                                      <Typography variant="caption" color="textSecondary">
-                                        Istio VirtualServices:
-                                      </Typography>
-                                      {w.istioVirtualServices.map(vs => (
-                                        <Typography
-                                          key={vs.name}
-                                          variant="body2"
-                                        >
-                                          <strong>{vs.hosts.join(', ')}</strong> (
-                                          {vs.paths.join(', ')})
-                                        </Typography>
-                                      ))}
-                                    </Box>
-                                  )}
-                                  <Box mt={1.5} display="flex" style={{ gap: 8 }}>
-                                    <Button
-                                      size="small"
-                                      variant="outlined"
-                                      component={RouterLink}
-                                      to={`/catalog/default/component/${w.entityName}/kubernetes`}
-                                    >
-                                      K8s
-                                    </Button>
-                                    {w.argoCd && (
+                                    )}
+                                    <Box mt={1.5} display="flex" style={{ gap: 8 }}>
                                       <Button
                                         size="small"
                                         variant="outlined"
                                         component={RouterLink}
-                                        to={`/catalog/default/component/${w.entityName}/argocd`}
+                                        to={`/catalog/default/component/${w.entityName}/kubernetes`}
                                       >
-                                        Argo CD
+                                        K8s
                                       </Button>
-                                    )}
-                                  </Box>
+                                      {w.argoCd && (
+                                        <Button
+                                          size="small"
+                                          variant="outlined"
+                                          component={RouterLink}
+                                          to={`/catalog/default/component/${w.entityName}/argocd`}
+                                        >
+                                          Argo CD
+                                        </Button>
+                                      )}
+                                    </Box>
+                                  </Grid>
                                 </Grid>
-                              </Grid>
-                            </Box>
-                          </Collapse>
-                        </TableCell>
-                      </TableRow>
-                    </Fragment>
-                  );
-                })}
-                {!loading && filteredWorkloads.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={9}>
-                      <Typography variant="body2" color="textSecondary">
-                        No workloads found.
-                      </Typography>
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
+                              </Box>
+                            </Collapse>
+                          </TableCell>
+                        </TableRow>
+                      </Fragment>
+                    );
+                  })}
+                  {!loading && filteredWorkloads.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={9}>
+                        <Typography variant="body2" color="textSecondary">
+                          No workloads found.
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
           </Paper>
         )}
 
         {tab === 1 && (
           <Paper variant="outlined" style={{ padding: 16 }}>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Application</TableCell>
-                  <TableCell>Project</TableCell>
-                  <TableCell>Namespace</TableCell>
-                  <TableCell>Sync Status</TableCell>
-                  <TableCell>Health</TableCell>
-                  <TableCell>Branch / Revision</TableCell>
-                  <TableCell>Auto-Sync</TableCell>
-                  <TableCell>Deployed Image</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {argoApps.map(app => (
-                  <TableRow key={`${app.cluster}/${app.name}`} hover>
-                    <TableCell>
-                      <RouterLink
-                        to={`/catalog/default/component/${app.entityName}`}
-                        style={{ fontWeight: 600, textDecoration: 'none' }}
-                      >
-                        {app.name}
-                      </RouterLink>
-                      <Typography
-                        variant="caption"
-                        display="block"
-                        color="textSecondary"
-                      >
-                        {app.gitlabSlug ?? app.repoURL}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>{app.project}</TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        label={app.destinationNamespace}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <StatusChip value={app.syncStatus} />
-                    </TableCell>
-                    <TableCell>
-                      <StatusChip value={app.healthStatus} />
-                    </TableCell>
-                    <TableCell>
-                      <code>
-                        {app.targetRevision} @ {app.revision.slice(0, 8)}
-                      </code>
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        label={app.autoSync ? 'Automated' : 'Manual'}
-                        variant={app.autoSync ? 'default' : 'outlined'}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <code>{app.images[0] ?? '—'}</code>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!loading && argoApps.length === 0 && (
+            <TableContainer style={{ overflowX: 'auto' }}>
+              <Table size="small">
+                <TableHead>
                   <TableRow>
-                    <TableCell colSpan={8}>
-                      <Typography variant="body2" color="textSecondary">
-                        No Argo CD applications found.
-                      </Typography>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Application</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Project</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Namespace</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Sync Status</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Health</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>
+                      Branch / Revision
+                    </TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>Auto-Sync</TableCell>
+                    <TableCell style={{ whiteSpace: 'nowrap' }}>
+                      Deployed Image
                     </TableCell>
                   </TableRow>
-                )}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {argoApps.map(app => (
+                    <TableRow key={`${app.cluster}/${app.name}`} hover>
+                      <TableCell style={{ minWidth: 180 }}>
+                        <RouterLink
+                          to={`/catalog/default/component/${app.entityName}`}
+                          style={{
+                            fontWeight: 600,
+                            textDecoration: 'none',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {app.name}
+                        </RouterLink>
+                        <Typography
+                          variant="caption"
+                          display="block"
+                          color="textSecondary"
+                        >
+                          {app.gitlabSlug ?? app.repoURL}
+                        </Typography>
+                      </TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                        {app.project}
+                      </TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={app.destinationNamespace}
+                        />
+                      </TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                        <StatusChip value={app.syncStatus} />
+                      </TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                        <StatusChip value={app.healthStatus} />
+                      </TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                        <code>
+                          {app.targetRevision} @ {app.revision.slice(0, 8)}
+                        </code>
+                      </TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                        <Chip
+                          size="small"
+                          label={app.autoSync ? 'Automated' : 'Manual'}
+                          variant={app.autoSync ? 'default' : 'outlined'}
+                        />
+                      </TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                        <code>{app.images[0] ?? '—'}</code>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {!loading && argoApps.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={8}>
+                        <Typography variant="body2" color="textSecondary">
+                          No Argo CD applications found.
+                        </Typography>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
           </Paper>
         )}
 
         {tab === 2 && (
           <Grid container spacing={2}>
             {clusters.map(cluster => (
-              <Grid item xs={12} md={6} key={cluster.name}>
+              <Grid
+                item
+                xs={12}
+                md={clusters.length === 1 ? 12 : 6}
+                key={cluster.name}
+              >
                 <Card variant="outlined">
                   <CardContent>
                     <Box

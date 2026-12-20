@@ -9,4 +9,9 @@ export type {
   UserConnectionItem,
   UserConnectionsListResponse,
   ConnectionProviderId,
+  JiraDailyWorklogPoint,
+  JiraWorklogEntry,
+  JiraAssignedIssueSummary,
+  JiraWorklogStatsSummary,
+  JiraWorklogStatsResponse,
 } from './api';

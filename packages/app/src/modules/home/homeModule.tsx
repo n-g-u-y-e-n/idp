@@ -1,29 +1,36 @@
 import { createFrontendModule } from '@backstage/frontend-plugin-api';
-import { HomePageWidgetBlueprint } from '@backstage/plugin-home-react/alpha';
-import { MarkdownContent } from '@backstage/core-components';
+import {
+  HomePageLayoutBlueprint,
+  HomePageWidgetBlueprint,
+} from '@backstage/plugin-home-react/alpha';
 
-const content = `
-- [Software Catalog](/) — Services, APIs, and systems
-- [Squad Hub](/squads) — Teams, owned services, and DORA metrics
-- [K8s & Argo CD](/k8s-explorer) — Workloads, clusters, and GitOps sync
-- [Operations](/operations) — DORA, security findings, logs, and Redis
-- [Connections](/connections) — Personal GitLab, Jira, Argo CD, and Jenkins tokens
-- [Create](/create) — Scaffold new services from templates
-`;
-
-const gettingStartedWidget = HomePageWidgetBlueprint.make({
-  name: 'getting-started',
+const portalHomeLayout = HomePageLayoutBlueprint.make({
   params: {
-    name: 'GettingStarted',
-    title: 'Quick Links',
-    description: 'Jump to key areas of the portal',
-    components: async () => ({
-      Content: () => <MarkdownContent content={content} />,
-    }),
+    loader: async () => {
+      const { PortalHomePageLayout } = await import('./HomeLayout');
+      return PortalHomePageLayout;
+    },
+  },
+});
+
+const jiraWorklogWidget = HomePageWidgetBlueprint.make({
+  name: 'jira-worklog-stats',
+  params: {
+    name: 'JiraWorklogStats',
+    title: 'Jira Worklog & Stats',
+    description: 'Personal Jira worklog hours, daily activity, and assigned issues',
+    layout: {
+      width: { defaultColumns: 12, minColumns: 6 },
+      height: { defaultRows: 12, minRows: 8 },
+    },
+    components: async () => {
+      const { JiraWorklogWidget } = await import('./JiraWorklogWidget');
+      return { Content: JiraWorklogWidget };
+    },
   },
 });
 
 export const homeModule = createFrontendModule({
   pluginId: 'home',
-  extensions: [gettingStartedWidget],
+  extensions: [portalHomeLayout, jiraWorklogWidget],
 });

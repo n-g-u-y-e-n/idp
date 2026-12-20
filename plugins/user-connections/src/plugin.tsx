@@ -43,7 +43,9 @@ const settingsConnectionsTab = SubPageBlueprint.make({
     path: 'connections',
     title: 'Connections',
     loader: () =>
-      import('./UserConnectionsPage').then(m => <m.UserConnectionsPanel />),
+      import('./UserConnectionsPage').then(m => (
+        <m.UserConnectionsSettingsTab />
+      )),
   },
 });
 
