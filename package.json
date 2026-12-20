@@ -47,14 +47,20 @@
     "embedded-postgres": "^18.3.0-beta.17",
     "jest": "^30.5.0",
     "jsdom": "^27.1.0",
-    "node-gyp": "^10.0.0",
+    "node-gyp": "^13.2.0",
     "prettier": "^2.3.2",
     "typescript": "~5.9.0"
   },
   "resolutions": {
-    "@yarnpkg/core": "4.9.1",
+    "@backstage/backend-defaults": "^0.20.0",
     "@types/react": "^18",
-    "@types/react-dom": "^18"
+    "@types/react-dom": "^18",
+    "@yarnpkg/core": "4.9.1",
+    "form-data@npm:~2.3.2": "^2.5.7",
+    "react-use": "^17.6.1",
+    "tar": "^8.1.10",
+    "websocket-driver": "^0.8.3",
+    "zod": "^4.6.7"
   },
   "prettier": "@backstage/cli/config/prettier",
   "lint-staged": {
