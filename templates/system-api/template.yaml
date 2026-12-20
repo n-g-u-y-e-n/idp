@@ -1,0 +1,80 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: golden-path-system-api
+  title: Golden Path — System API Adapter (Java 21 / Spring Boot)
+  description: Scaffolds a compliant System API adapter (T24/ESB/Napas) with catalog-info.yaml, OpenAPI contract, and GitLab CI (SRS FR-DEL-013).
+  tags:
+    - java-21
+    - spring-boot
+    - system-api
+    - golden-path
+spec:
+  owner: group:default/architecture
+  type: service
+  parameters:
+    - title: Adapter Metadata
+      required:
+        - name
+        - owner
+        - system
+        - gitlabGroup
+      properties:
+        name:
+          title: Adapter Service Name
+          type: string
+          pattern: '^[a-z0-9-]+$'
+        description:
+          title: Description
+          type: string
+          default: System API adapter microservice
+        owner:
+          title: Primary Owner Squad
+          type: string
+          ui:field: OwnerPicker
+          ui:options:
+            catalogFilter:
+              kind: Group
+        system:
+          title: System
+          type: string
+          ui:field: EntityPicker
+          ui:options:
+            catalogFilter:
+              kind: System
+        gitlabGroup:
+          title: Target GitLab Group/Subgroup
+          type: string
+          default: ocb/ocb-integration-middleware/atomic-layer
+  steps:
+    - id: fetch-skeleton
+      name: Render System API Skeleton
+      action: fetch:template
+      input:
+        url: ./skeleton
+        values:
+          name: ${{ parameters.name }}
+          description: ${{ parameters.description }}
+          owner: ${{ parameters.owner }}
+          system: ${{ parameters.system }}
+          gitlabSlug: ${{ parameters.gitlabGroup }}/${{ parameters.name }}
+    - id: publish-gitlab
+      name: Create GitLab Repository
+      action: publish:gitlab
+      input:
+        repoUrl: gitlab.ocb.vn?owner=${{ parameters.gitlabGroup }}&repo=${{ parameters.name }}
+        defaultBranch: main
+        repoVisibility: internal
+    - id: register-catalog
+      name: Register in Software Catalog
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps['publish-gitlab'].output.repoContentsUrl }}
+        catalogInfoPath: /catalog-info.yaml
+  output:
+    links:
+      - title: GitLab Repository
+        url: ${{ steps['publish-gitlab'].output.remoteUrl }}
+      - title: Open in Software Catalog
+        icon: catalog
+        entityRef: ${{ steps['register-catalog'].output.entityRef }}

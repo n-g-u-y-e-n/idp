@@ -1,0 +1,88 @@
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: payment
+  title: Payment Domain
+  description: Core payment orchestration, clearing, and gateway integration systems.
+spec:
+  owner: group:default/architecture
+---
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: core-integration
+  title: Core Integration Domain
+  description: Core banking (T24), ESB, Napas, and middleware integration services.
+spec:
+  owner: group:default/architecture
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: idp-admins
+  title: IDP Administrators
+  description: Platform engineering administrators governing IDP configuration.
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: architecture
+  title: Enterprise & Solution Architecture
+  description: Architecture department owning standards, governance, and domains.
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: tech-leads
+  title: Technical Leads
+  description: Technical leads authorized for Scaffolder provisioning and catalog updates.
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: squad-leads
+  title: Squad Leads
+  description: Delivery squad leads across product domains.
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: idp-developers
+  title: IDP Developers
+  description: Authenticated developers accessing the Internal Developer Portal.
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: payment-platform
+  title: Payment Platform Squad
+  description: Owns Payment Hub, Payment Process APIs, and UAT payment workflows.
+spec:
+  type: squad
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: guest
+  title: Local Development User
+spec:
+  profile:
+    displayName: Local Dev User
+    email: dev@ocb.com.vn
+  memberOf: [idp-developers, tech-leads, idp-admins, payment-platform]

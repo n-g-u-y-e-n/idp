@@ -1,0 +1,170 @@
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: payment-hub
+  title: Payment Hub
+  description: Payment business orchestration and core payment adapter system.
+spec:
+  owner: group:default/payment-platform
+  domain: domain:default/payment
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: payment-process-api
+  title: Payment Process API
+  description: Payment business orchestration microservice (SRS Section 20 reference entity).
+  tags:
+    - java
+    - spring-boot
+    - process-api
+    - uat
+  annotations:
+    gitlab.com/project-slug: ocb/ocb-integration-middleware/payment/payment-process-api
+    argocd/app-name: payment-process-api-uat
+    backstage.io/kubernetes-id: payment-process-api
+    backstage.io/kubernetes-namespace: payment-uat
+    jenkins.io/job-full-name: payment/payment-process-api
+    grafana/dashboard-selector: "tags @> 'payment-process-api'"
+    vault.io/secrets-path: uat/payment/payment-process-api
+    idp.ocb.vn/architecture-layer: process-api
+    idp.ocb.vn/criticality: tier-1
+    idp.ocb.vn/data-classification: confidential
+spec:
+  type: service
+  lifecycle: production
+  owner: group:default/payment-platform
+  system: system:default/payment-hub
+  providesApis:
+    - api:default/payment-process-api
+  consumesApis:
+    - api:default/core-payment-system-api
+  dependsOn:
+    - component:default/core-payment-system-api
+    - resource:default/payment-postgres-uat
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: core-payment-system-api
+  title: Core Payment System API
+  description: System API adapter integrating payment workflows with T24 and Napas.
+  tags:
+    - java
+    - spring-boot
+    - system-api
+    - uat
+  annotations:
+    gitlab.com/project-slug: ocb/ocb-integration-middleware/atomic-layer/core-payment-system-api
+    argocd/app-name: core-payment-system-api-uat
+    backstage.io/kubernetes-id: core-payment-system-api
+    backstage.io/kubernetes-namespace: payment-uat
+    jenkins.io/job-full-name: atomic-layer/core-payment-system-api
+    vault.io/secrets-path: uat/atomic/core-payment-system-api
+    idp.ocb.vn/architecture-layer: system-api
+    idp.ocb.vn/criticality: tier-1
+    idp.ocb.vn/data-classification: confidential
+spec:
+  type: service
+  lifecycle: production
+  owner: group:default/payment-platform
+  system: system:default/payment-hub
+  providesApis:
+    - api:default/core-payment-system-api
+  dependsOn:
+    - resource:default/integration-kafka-uat
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: payment-process-api
+  title: Payment Process API (OpenAPI 3.0.3)
+  description: Payment orchestration REST API contract rendered by Backstage API Docs.
+spec:
+  type: openapi
+  lifecycle: production
+  owner: group:default/payment-platform
+  system: system:default/payment-hub
+  definition: |
+    openapi: 3.0.3
+    info:
+      title: Payment Process API
+      version: 1.0.0
+      description: Orchestrates domestic and QR payment transactions across channels.
+    paths:
+      /v1/payments:
+        post:
+          summary: Initiate a payment transaction
+          operationId: createPayment
+          responses:
+            '201':
+              description: Payment accepted for processing
+            '400':
+              description: Validation failed
+      /v1/payments/{id}:
+        get:
+          summary: Retrieve payment status
+          operationId: getPaymentById
+          parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                type: string
+          responses:
+            '200':
+              description: Payment detail returned
+      /v1/payments/verify:
+        post:
+          summary: Verify beneficiary account and duplicate check
+          operationId: verifyPayment
+          responses:
+            '200':
+              description: Verification result
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: core-payment-system-api
+  title: Core Payment System API (OpenAPI 3.0.3)
+  description: Core ledger posting and settlement adapter contract.
+spec:
+  type: openapi
+  lifecycle: production
+  owner: group:default/payment-platform
+  system: system:default/payment-hub
+  definition: |
+    openapi: 3.0.3
+    info:
+      title: Core Payment System API
+      version: 1.0.0
+    paths:
+      /v1/ledger/postings:
+        post:
+          summary: Post debit/credit entry to core ledger
+          operationId: postLedgerEntry
+          responses:
+            '200':
+              description: Ledger entry posted
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: payment-postgres-uat
+  title: Payment PostgreSQL (UAT)
+  description: UAT PostgreSQL instance backing Payment Hub services.
+spec:
+  type: database
+  owner: group:default/payment-platform
+  system: system:default/payment-hub
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: integration-kafka-uat
+  title: Integration Kafka Cluster (UAT)
+  description: UAT Kafka event backbone for billing and Napas gateway topics.
+spec:
+  type: kafka-cluster
+  owner: group:default/architecture
+  system: system:default/payment-hub

@@ -1,0 +1,21 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ${{ values.name | dump }}
+  description: ${{ values.description | dump }}
+  tags:
+    - java-21
+    - spring-boot
+    - process-api
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+    gitlab.com/project-slug: ${{ values.gitlabSlug | dump }}
+    argocd/app-name: ${{ values.name }}-uat
+    backstage.io/kubernetes-id: ${{ values.name | dump }}
+    idp.ocb.vn/architecture-layer: process-api
+    idp.ocb.vn/criticality: ${{ values.criticality | dump }}
+spec:
+  type: service
+  lifecycle: experimental
+  owner: ${{ values.owner | dump }}
+  system: ${{ values.system | dump }}
