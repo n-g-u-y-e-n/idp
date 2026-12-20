@@ -5,7 +5,7 @@ app:
   extensions:
     - page:catalog:
         config:
-          path: /catalog
+          path: /
 
 organization:
   name: OCB Platform Engineering
@@ -16,7 +16,7 @@ portal:
     - dev
     - sit
     - uat
-  # Optional read-only link to legacy prototype kept running as UI reference until parity cutover
+  # Optional read-only link to legacy prototype kept running as UI reference until cutover
   legacyReferenceUrl: ${LEGACY_PORTAL_REFERENCE_URL:-}
 
 backend:
@@ -49,6 +49,16 @@ events:
   modules:
     gitlab:
       webhookSecret: ${GITLAB_WEBHOOK_SECRET:-dev-local-webhook-secret}
+
+# Active proxy endpoints consumed by official Backstage plugins (Grafana)
+proxy:
+  endpoints:
+    '/grafana/api':
+      target: ${GRAFANA_URL:-http://localhost:3001}
+      changeOrigin: true
+      allowedMethods: ['GET']
+      headers:
+        Authorization: Bearer ${GRAFANA_TOKEN:-}
 
 auth:
   environment: development
@@ -90,6 +100,10 @@ catalog:
       rules:
         - allow: [Domain, Group, User]
     - type: file
+      target: ../../catalog/examples/entities.yaml
+      rules:
+        - allow: [System, Component, API, Resource]
+    - type: file
       target: ../../templates/process-api/template.yaml
       rules:
         - allow: [Template]
@@ -98,6 +112,7 @@ catalog:
       rules:
         - allow: [Template]
 
+# Official Kubernetes backend plugin (non-prod UAT read-only + ArgoCD & Istio CRDs)
 kubernetes:
   serviceLocatorMethod:
     type: 'multiTenant'
@@ -110,6 +125,9 @@ kubernetes:
       plural: 'applications'
     - group: 'networking.istio.io'
       apiVersion: 'v1'
+      plural: 'gateways'
+    - group: 'networking.istio.io'
+      apiVersion: 'v1'
       plural: 'virtualservices'
     - group: 'networking.istio.io'
       apiVersion: 'v1'
@@ -118,39 +136,74 @@ kubernetes:
       apiVersion: 'v1'
       plural: 'authorizationpolicies'
 
+# Official Red Hat Argo CD plugin
 argocd:
   appLocatorMethods:
     - type: 'config'
       instances: []
 
-# Stage 1 — Observed Discovery & Multi-Source Lineage Configuration
-idp:
-  observed:
-    mode: fixture
-    excludedServices:
-      - legacy-batch-deprecated
-      - sample-test-echo
-    uatK8s:
-      enabled: true
-      clusterName: ocb-uat-k8s
-      namespaces:
-        - composite-uat
-        - atomic-uat
-        - billing-uat
-        - open-banking-uat
-      fixturePath: ../../catalog/fixtures/uat-k8s-snapshot.json
-      frequencyMinutes: 15
-    runtimeLineage:
-      enabled: true
-      clusterName: ocb-uat-kafka
-      kafkaBrokers: []
-      fixturePath: ../../catalog/fixtures/uat-runtime-lineage.json
-      frequencyMinutes: 15
-    gitlabAst:
-      enabled: true
-      targetBranches:
-        - uat
-        - release/uat
-        - main
-      fixturePath: ../../catalog/fixtures/gitlab-ast-repos.json
-      frequencyMinutes: 30
+# Official Backstage Community Jenkins plugin
+jenkins:
+  baseUrl: ${JENKINS_URL:-http://localhost:8080}
+  username: ${JENKINS_USERNAME:-readonly}
+  apiKey: ${JENKINS_API_KEY:-dev-placeholder}
+
+# Official Backstage Community Vault plugin (KV v2 metadata only, never returns secret values)
+vault:
+  baseUrl: ${VAULT_URL:-http://localhost:8200}
+  publicUrl: ${VAULT_PUBLIC_URL:-http://localhost:8200}
+  token: ${VAULT_TOKEN:-dev-placeholder}
+  kvVersion: 2
+
+# Official Backstage Community Grafana plugin
+grafana:
+  domain: ${GRAFANA_URL:-http://localhost:3001}
+  unifiedAlerting: true
+
+# Official Backstage Community Explore Tool Directory (replaces custom exploreTools.ts)
+explore:
+  tools:
+    - title: GitLab Source Control
+      description: Source repositories, merge requests, CI/CD pipelines, and catalog discovery.
+      url: ${GITLAB_PUBLIC_URL:-https://gitlab.ocb.vn}
+      image: https://about.gitlab.com/images/press/logo/svg/gitlab-icon-rgb.svg
+      tags: ['scm', 'ci-cd', 'gitlab']
+    - title: Argo CD (UAT GitOps)
+      description: Declarative GitOps delivery status and resource sync for UAT workloads.
+      url: ${UAT_ARGOCD_URL:-https://argocd-uat.ocb.vn}
+      image: https://argo-cd.readthedocs.io/en/stable/assets/logo.png
+      tags: ['gitops', 'argocd', 'uat']
+    - title: Jenkins CI
+      description: Build jobs, test artifacts, and release pipeline history.
+      url: ${JENKINS_URL:-https://jenkins.ocb.vn}
+      image: https://www.jenkins.io/images/logos/jenkins/jenkins.svg
+      tags: ['ci-cd', 'jenkins']
+    - title: Grafana Observability
+      description: Service metrics, dashboards, and unified alerting.
+      url: ${GRAFANA_URL:-https://grafana-uat.ocb.vn}
+      image: https://grafana.com/static/img/menu/grafana2.svg
+      tags: ['observability', 'metrics', 'grafana']
+    - title: HashiCorp Vault
+      description: Application secret paths, KV v2 versions, and access policies.
+      url: ${VAULT_PUBLIC_URL:-https://vault-uat.ocb.vn}
+      image: https://www.datocms-assets.com/2885/1620155117-brandhcvaultverticalcolor.svg
+      tags: ['security', 'secrets', 'vault']
+    - title: DefectDojo Security Center
+      description: Vulnerability management, SAST/DAST/SCA findings, and remediation SLAs.
+      url: ${DEFECTDOJO_URL:-https://defectdojo.ocb.vn}
+      image: https://defectdojo.org/wp-content/uploads/2021/04/defectdojo-logo.png
+      tags: ['security', 'devsecops', 'defectdojo']
+    - title: Jira & LinearB
+      description: Issue tracking, sprint delivery, and team-level DORA metrics.
+      url: ${JIRA_URL:-https://jira.ocb.vn}
+      image: https://wac-cdn.atlassian.com/dam/jcr:e348b562-4152-4cdc-8a55-3d297e509cc8/Jira%20Software-blue.svg
+      tags: ['planning', 'dora', 'jira', 'linearb']
+
+# Official Backstage MCP Actions & Community MCP Chat
+mcpActions:
+  name: OCB Internal Developer Portal
+  description: Catalog, API Docs, and Software Template actions for OCB Platform Engineering
+
+mcpChat:
+  providers: []
+  mcpServers: []

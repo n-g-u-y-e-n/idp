@@ -1,4 +1,4 @@
-# Copy to app-config.local.yaml (gitignored) to run against local Docker Compose PostgreSQL & Redpanda.
+# Copy to app-config.local.yaml (gitignored) to run against local Docker Compose PostgreSQL & Redis.
 backend:
   database:
     client: pg
@@ -13,7 +13,7 @@ backend:
 portal:
   legacyReferenceUrl: http://localhost:3001/backstage
 
-idp:
-  observed:
-    # Use 'fixture' for offline OCB-shaped dataset, or 'live' with local Redpanda / UAT VPN
-    mode: fixture
+opsIntegrations:
+  mode: fixture
+  redis:
+    url: redis://127.0.0.1:6379

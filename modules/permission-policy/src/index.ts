@@ -25,12 +25,15 @@ const AUTHENTICATED_READ_PERMISSIONS = new Set<string>([
   'kubernetes.resources.read',
   'kubernetes.proxy',
   'argocd.view.read',
+  'jenkins.read',
+  'vault.read',
+  'explore.tools.read',
   'scaffolder.template.parameter.read',
   'scaffolder.template.step.read',
   'scaffolder.task.read',
-  'lineage.read',
-  'lineage.impact.read',
-  'lineage.drift.read',
+  'ops.integrations.read',
+  'ops.logs.read',
+  'ops.redis.read',
 ]);
 
 const LEAD_OR_ADMIN_PERMISSIONS = new Set<string>([
@@ -40,12 +43,12 @@ const LEAD_OR_ADMIN_PERMISSIONS = new Set<string>([
   'scaffolder.action.execute',
   'scaffolder.task.create',
   'scaffolder.task.cancel',
+  'jenkins.execute',
 ]);
 
 const ADMIN_ONLY_PERMISSIONS = new Set<string>([
   'catalog.entity.delete',
   'catalog.location.delete',
-  'lineage.reconcile',
 ]);
 
 /**

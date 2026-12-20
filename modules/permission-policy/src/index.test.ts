@@ -23,7 +23,7 @@ describe('IdpDefaultDenyPermissionPolicy (SRS NFR-SEC-002 & NFR-SEC-021)', () =>
     expect(decision.result).toBe(AuthorizeResult.DENY);
   });
 
-  it('allows authenticated developers to read catalog, UAT K8s, ArgoCD, and lineage', async () => {
+  it('allows authenticated developers to read catalog, UAT K8s, ArgoCD, Jenkins, Vault, and ops integrations', async () => {
     const dev = makeUser('user:default/dev1', [
       'user:default/dev1',
       'group:default/payment-squad',
@@ -34,7 +34,10 @@ describe('IdpDefaultDenyPermissionPolicy (SRS NFR-SEC-002 & NFR-SEC-021)', () =>
     expect(
       (await policy.handle(makeQuery('kubernetes.resources.read'), dev)).result,
     ).toBe(AuthorizeResult.ALLOW);
-    expect((await policy.handle(makeQuery('lineage.read'), dev)).result).toBe(
+    expect((await policy.handle(makeQuery('jenkins.read'), dev)).result).toBe(
+      AuthorizeResult.ALLOW,
+    );
+    expect((await policy.handle(makeQuery('ops.integrations.read'), dev)).result).toBe(
       AuthorizeResult.ALLOW,
     );
   });
@@ -48,20 +51,17 @@ describe('IdpDefaultDenyPermissionPolicy (SRS NFR-SEC-002 & NFR-SEC-021)', () =>
       (await policy.handle(makeQuery('catalog.entity.delete'), dev)).result,
     ).toBe(AuthorizeResult.DENY);
     expect(
-      (await policy.handle(makeQuery('lineage.reconcile'), dev)).result,
-    ).toBe(AuthorizeResult.DENY);
-    expect(
       (await policy.handle(makeQuery('unknown.future.write'), dev)).result,
     ).toBe(AuthorizeResult.DENY);
   });
 
-  it('allows admins to reconcile lineage and delete entities, while still denying prod runtime', async () => {
+  it('allows admins to delete entities, while still denying prod runtime and secret destroy', async () => {
     const admin = makeUser('user:default/admin1', [
       'user:default/admin1',
       'group:default/idp-admins',
     ]);
     expect(
-      (await policy.handle(makeQuery('lineage.reconcile'), admin)).result,
+      (await policy.handle(makeQuery('catalog.entity.delete'), admin)).result,
     ).toBe(AuthorizeResult.ALLOW);
     expect(
       (await policy.handle(makeQuery('runtime.prod.restart'), admin)).result,
