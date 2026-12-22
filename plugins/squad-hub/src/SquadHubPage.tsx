@@ -29,6 +29,7 @@ import {
 } from '@material-ui/core';
 import GroupIcon from '@material-ui/icons/Group';
 import AssignmentTurnedInIcon from '@material-ui/icons/AssignmentTurnedIn';
+import GavelIcon from '@material-ui/icons/Gavel';
 import RefreshIcon from '@material-ui/icons/Refresh';
 import { Entity, stringifyEntityRef } from '@backstage/catalog-model';
 import {
@@ -38,17 +39,24 @@ import {
   Page,
   Progress,
 } from '@backstage/core-components';
-import { useApi } from '@backstage/frontend-plugin-api';
+import { useApi, useApiHolder } from '@backstage/frontend-plugin-api';
 import { catalogApiRef } from '@backstage/plugin-catalog-react';
 import {
   DoraMetricsSnapshot,
   opsIntegrationsApiRef,
 } from '@internal/plugin-ops-integrations';
+import { orgGovernanceApiRef } from '@internal/plugin-org-governance';
 import {
   ClaimWorkloadPayload,
   uatK8sOpsApiRef,
   UatWorkloadItem,
 } from '@internal/plugin-uat-k8s-ops';
+import {
+  ArchSystemRecord,
+  OrgMembershipRecord,
+  OrgUnitRecord,
+  OrgUserRecord,
+} from '@internal/shared-types';
 
 function getInitials(name: string): string {
   return name
@@ -59,6 +67,8 @@ function getInitials(name: string): string {
 }
 
 export const SquadHubPage = () => {
+  const apiHolder = useApiHolder();
+  const governanceApi = apiHolder.get(orgGovernanceApiRef);
   const catalogApi = useApi(catalogApiRef);
   const uatK8sApi = useApi(uatK8sOpsApiRef);
   const opsApi = useApi(opsIntegrationsApiRef);
@@ -72,6 +82,13 @@ export const SquadHubPage = () => {
   const [components, setComponents] = useState<Entity[]>([]);
   const [apis, setApis] = useState<Entity[]>([]);
   const [workloads, setWorkloads] = useState<UatWorkloadItem[]>([]);
+  const [govUnits, setGovUnits] = useState<OrgUnitRecord[]>([]);
+  const [govUsers, setGovUsers] = useState<OrgUserRecord[]>([]);
+  const [govMemberships, setGovMemberships] = useState<OrgMembershipRecord[]>(
+    [],
+  );
+  const [govSystems, setGovSystems] = useState<ArchSystemRecord[]>([]);
+  const [parentFilter, setParentFilter] = useState<string>('all');
   const [selectedSquadName, setSelectedSquadName] = useState<string>('');
   const [dora, setDora] = useState<DoraMetricsSnapshot | null>(null);
 
@@ -88,18 +105,46 @@ export const SquadHubPage = () => {
     setLoading(true);
     setError(null);
     try {
-      const [gRes, uRes, cRes, aRes, wRes] = await Promise.all([
+      const [
+        gRes,
+        uRes,
+        cRes,
+        aRes,
+        wRes,
+        unitsRes,
+        orgUsersRes,
+        memRes,
+        sysRes,
+      ] = await Promise.all([
         catalogApi.getEntities({ filter: { kind: 'Group' } }),
         catalogApi.getEntities({ filter: { kind: 'User' } }),
         catalogApi.getEntities({ filter: { kind: 'Component' } }),
         catalogApi.getEntities({ filter: { kind: 'API' } }),
         uatK8sApi.listWorkloads().catch(() => [] as UatWorkloadItem[]),
+        governanceApi
+          ? governanceApi.listOrgUnits().catch(() => [] as OrgUnitRecord[])
+          : Promise.resolve([] as OrgUnitRecord[]),
+        governanceApi
+          ? governanceApi.listOrgUsers().catch(() => [] as OrgUserRecord[])
+          : Promise.resolve([] as OrgUserRecord[]),
+        governanceApi
+          ? governanceApi
+              .listMemberships()
+              .catch(() => [] as OrgMembershipRecord[])
+          : Promise.resolve([] as OrgMembershipRecord[]),
+        governanceApi
+          ? governanceApi.listSystems().catch(() => [] as ArchSystemRecord[])
+          : Promise.resolve([] as ArchSystemRecord[]),
       ]);
       setGroups(gRes.items);
       setUsers(uRes.items);
       setComponents(cRes.items);
       setApis(aRes.items);
       setWorkloads(wRes);
+      setGovUnits(unitsRes);
+      setGovUsers(orgUsersRes);
+      setGovMemberships(memRes);
+      setGovSystems(sysRes);
 
       const squadsOnly = gRes.items.filter(
         g => String(g.spec?.type ?? '').toLowerCase() === 'squad',
@@ -113,7 +158,7 @@ export const SquadHubPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [catalogApi, uatK8sApi, selectedSquadName]);
+  }, [catalogApi, uatK8sApi, governanceApi, selectedSquadName]);
 
   useEffect(() => {
     loadAll();
@@ -127,14 +172,63 @@ export const SquadHubPage = () => {
       .catch(() => setDora(null));
   }, [opsApi, selectedSquadName]);
 
+  const govUnitBySlug = useMemo(() => {
+    const map = new Map<string, OrgUnitRecord>();
+    for (const u of govUnits) map.set(u.slug.toLowerCase(), u);
+    return map;
+  }, [govUnits]);
+
+  const govUserBySlug = useMemo(() => {
+    const map = new Map<string, OrgUserRecord>();
+    for (const u of govUsers) map.set(u.userSlug.toLowerCase(), u);
+    return map;
+  }, [govUsers]);
+
+  const memberRoleByUnitAndUser = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of govMemberships) {
+      map.set(
+        `${m.unitSlug.toLowerCase()}:${m.userSlug.toLowerCase()}`,
+        m.memberRole,
+      );
+    }
+    return map;
+  }, [govMemberships]);
+
+  const parentUnits = useMemo(
+    () => govUnits.filter(u => u.unitType !== 'squad'),
+    [govUnits],
+  );
+
   const sortedGroups = useMemo(() => {
-    return [...groups].sort((a, b) => {
-      const aSquad = String(a.spec?.type ?? '').toLowerCase() === 'squad' ? 0 : 1;
-      const bSquad = String(b.spec?.type ?? '').toLowerCase() === 'squad' ? 0 : 1;
-      if (aSquad !== bSquad) return aSquad - bSquad;
-      return a.metadata.name.localeCompare(b.metadata.name);
-    });
-  }, [groups]);
+    return [...groups]
+      .filter(g => {
+        // Hide internal RBAC role groups from Squad cards
+        if (String(g.spec?.type ?? '').toLowerCase() === 'role') return false;
+        if (parentFilter !== 'all') {
+          const unit = govUnitBySlug.get(g.metadata.name.toLowerCase());
+          const parentFromSpec = String(g.spec?.parent ?? '')
+            .replace(/^group:default\//i, '')
+            .toLowerCase();
+          const unitParent = (unit?.parentSlug ?? parentFromSpec).toLowerCase();
+          if (
+            g.metadata.name.toLowerCase() !== parentFilter.toLowerCase() &&
+            unitParent !== parentFilter.toLowerCase()
+          ) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const aSquad =
+          String(a.spec?.type ?? '').toLowerCase() === 'squad' ? 0 : 1;
+        const bSquad =
+          String(b.spec?.type ?? '').toLowerCase() === 'squad' ? 0 : 1;
+        if (aSquad !== bSquad) return aSquad - bSquad;
+        return a.metadata.name.localeCompare(b.metadata.name);
+      });
+  }, [groups, parentFilter, govUnitBySlug]);
 
   const selectedGroup = useMemo(
     () =>
@@ -222,16 +316,33 @@ export const SquadHubPage = () => {
     setClaimCriticality('tier-2');
   };
 
+  const ownedSystems = useMemo(() => {
+    if (!selectedGroup) return [];
+    const slug = selectedGroup.metadata.name.toLowerCase();
+    return govSystems.filter(
+      s => (s.ownerUnitSlug ?? '').toLowerCase() === slug,
+    );
+  }, [govSystems, selectedGroup]);
+
   const submitClaim = async () => {
     if (!claimTarget) return;
     setClaiming(true);
     try {
-      await uatK8sApi.claimWorkload(claimTarget.entityName, {
-        owner: claimOwner,
-        architectureLayer: claimLayer,
-        criticality: claimCriticality,
-        dataClassification: 'internal',
-      });
+      if (governanceApi) {
+        await governanceApi.claimWorkload(claimTarget.entityName, {
+          owner: claimOwner,
+          architectureLayer: claimLayer,
+          criticality: claimCriticality,
+          dataClassification: 'internal',
+        });
+      } else {
+        await uatK8sApi.claimWorkload(claimTarget.entityName, {
+          owner: claimOwner,
+          architectureLayer: claimLayer,
+          criticality: claimCriticality,
+          dataClassification: 'internal',
+        });
+      }
       setClaimTarget(null);
       await loadAll();
     } catch (err) {
@@ -266,17 +377,54 @@ export const SquadHubPage = () => {
           display="flex"
           justifyContent="space-between"
           alignItems="center"
+          flexWrap="wrap"
+          style={{ gap: 10 }}
           mb={1.5}
         >
-          <Typography variant="h6">Teams</Typography>
-          <Button
-            size="small"
-            variant="outlined"
-            startIcon={<RefreshIcon />}
-            onClick={loadAll}
-          >
-            Refresh
-          </Button>
+          <Box display="flex" alignItems="center" style={{ gap: 12 }}>
+            <Typography variant="h6" style={{ fontWeight: 700 }}>
+              Squads & Org Units ({sortedGroups.length})
+            </Typography>
+            {parentUnits.length > 0 && (
+              <Select
+                variant="outlined"
+                value={parentFilter}
+                onChange={e => setParentFilter(String(e.target.value))}
+                style={{
+                  height: 32,
+                  borderRadius: 999,
+                  backgroundColor: '#FFFFFF',
+                  fontSize: '0.8rem',
+                }}
+              >
+                <MenuItem value="all">All Divisions / Departments</MenuItem>
+                {parentUnits.map(pu => (
+                  <MenuItem key={pu.slug} value={pu.slug}>
+                    {pu.title} ({pu.unitType})
+                  </MenuItem>
+                ))}
+              </Select>
+            )}
+          </Box>
+          <Box display="flex" style={{ gap: 8 }}>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<GavelIcon />}
+              component={RouterLink}
+              to="/governance"
+            >
+              Governance & RBAC
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<RefreshIcon />}
+              onClick={loadAll}
+            >
+              Refresh
+            </Button>
+          </Box>
         </Box>
 
         <Grid container spacing={2} style={{ marginBottom: 20 }}>
@@ -297,8 +445,10 @@ export const SquadHubPage = () => {
                   onClick={() => setSelectedSquadName(group.metadata.name)}
                   style={{
                     cursor: 'pointer',
-                    borderColor: isSelected ? '#1976d2' : undefined,
+                    borderColor: isSelected ? '#4F46E5' : undefined,
+                    backgroundColor: isSelected ? '#EEF2FF' : undefined,
                     borderWidth: isSelected ? 2 : 1,
+                    borderRadius: 10,
                     height: '100%',
                     display: 'flex',
                     flexDirection: 'column',
@@ -397,6 +547,18 @@ export const SquadHubPage = () => {
                       label={`GitLab: ${selectedGroup.metadata.annotations['idp.internal/gitlab-group']}`}
                     />
                   )}
+                  {ownedSystems.map(sys => (
+                    <Chip
+                      key={sys.slug}
+                      size="small"
+                      variant="outlined"
+                      color="primary"
+                      component={RouterLink}
+                      clickable
+                      to={`/catalog?system=${encodeURIComponent(sys.slug)}`}
+                      label={`System: ${sys.title}`}
+                    />
+                  ))}
                 </Box>
               </Box>
               <Button
@@ -459,9 +621,9 @@ export const SquadHubPage = () => {
                   <TableHead>
                     <TableRow>
                       <TableCell style={{ whiteSpace: 'nowrap' }}>Member</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Email</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap' }}>Email & GitLab</TableCell>
                       <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        Role / Title
+                        Squad Role
                       </TableCell>
                       <TableCell style={{ whiteSpace: 'nowrap' }}>Groups</TableCell>
                     </TableRow>
@@ -476,6 +638,14 @@ export const SquadHubPage = () => {
                         profile.displayName ?? user.metadata.name;
                       const memberOf =
                         (user.spec?.memberOf as string[] | undefined) ?? [];
+                      const govUser = govUserBySlug.get(
+                        user.metadata.name.toLowerCase(),
+                      );
+                      const govRole = selectedGroup
+                        ? memberRoleByUnitAndUser.get(
+                            `${selectedGroup.metadata.name.toLowerCase()}:${user.metadata.name.toLowerCase()}`,
+                          )
+                        : undefined;
 
                       return (
                         <TableRow key={user.metadata.name} hover>
@@ -493,9 +663,31 @@ export const SquadHubPage = () => {
                             </Box>
                           </TableCell>
                           <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            {profile.email ?? '—'}
+                            <span>{profile.email ?? govUser?.email ?? '—'}</span>
+                            {govUser?.gitlabUsername && (
+                              <Typography
+                                variant="caption"
+                                display="block"
+                                color="textSecondary"
+                              >
+                                @{govUser.gitlabUsername}
+                              </Typography>
+                            )}
                           </TableCell>
-                          <TableCell>{user.metadata.title ?? 'Engineer'}</TableCell>
+                          <TableCell>
+                            <Chip
+                              size="small"
+                              color={
+                                govRole === 'squad_lead' ||
+                                govRole === 'tech_lead'
+                                  ? 'primary'
+                                  : 'default'
+                              }
+                              label={
+                                govRole ?? user.metadata.title ?? 'member'
+                              }
+                            />
+                          </TableCell>
                           <TableCell>
                             <Box display="flex" flexWrap="wrap" style={{ gap: 4 }}>
                               {memberOf.map(g => (

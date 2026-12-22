@@ -5,6 +5,7 @@ import vaultPlugin from '@backstage-community/plugin-vault/alpha';
 import grafanaPlugin from '@backstage-community/plugin-grafana/alpha';
 import explorePlugin from '@backstage-community/plugin-explore/alpha';
 import opsIntegrationsPlugin from '@internal/plugin-ops-integrations';
+import orgGovernancePlugin from '@internal/plugin-org-governance';
 import devToolboxPlugin from '@internal/plugin-dev-toolbox';
 import uatK8sOpsPlugin from '@internal/plugin-uat-k8s-ops';
 import squadHubPlugin from '@internal/plugin-squad-hub';
@@ -16,16 +17,21 @@ import { argocdModule } from './modules/argocd';
 import { vaultModule } from './modules/vault';
 import { grafanaModule } from './modules/grafana';
 import { themeModule } from './modules/theme';
+import { openChoreoCatalogModule } from './modules/catalog';
+import { openChoreoApiDocsModule } from './modules/apiDocs';
 
 export default createApp({
   features: [
     themeModule,
     catalogPlugin,
+    openChoreoCatalogModule,
+    openChoreoApiDocsModule,
     jenkinsPlugin,
     vaultPlugin,
     grafanaPlugin,
     explorePlugin,
     opsIntegrationsPlugin,
+    orgGovernancePlugin,
     devToolboxPlugin,
     uatK8sOpsPlugin,
     squadHubPlugin,

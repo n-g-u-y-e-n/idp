@@ -6545,6 +6545,31 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@internal/plugin-org-governance@npm:0.1.0, @internal/plugin-org-governance@workspace:plugins/org-governance":
+  version: 0.0.0-use.local
+  resolution: "@internal/plugin-org-governance@workspace:plugins/org-governance"
+  dependencies:
+    "@backstage/catalog-model": "npm:^1.10.4"
+    "@backstage/cli": "npm:^0.37.0"
+    "@backstage/core-components": "npm:^0.18.17"
+    "@backstage/frontend-plugin-api": "npm:^1.1.0"
+    "@backstage/frontend-test-utils": "npm:^1.0.1"
+    "@backstage/plugin-catalog-react": "npm:^4.1.0"
+    "@backstage/plugin-permission-common": "npm:^0.9.14"
+    "@backstage/plugin-permission-react": "npm:^0.5.8"
+    "@internal/shared-types": "npm:0.1.0"
+    "@material-ui/core": "npm:^4.12.2"
+    "@material-ui/icons": "npm:^4.9.1"
+    "@testing-library/jest-dom": "npm:^6.0.0"
+    "@testing-library/react": "npm:^16.0.0"
+    "@testing-library/user-event": "npm:^14.0.0"
+  peerDependencies:
+    react: ^18.0.2
+    react-dom: ^18.0.2
+    react-router-dom: ^6.30.2 || ^7.18.3
+  languageName: unknown
+  linkType: soft
+
 "@internal/plugin-squad-hub@npm:0.1.0, @internal/plugin-squad-hub@workspace:plugins/squad-hub":
   version: 0.0.0-use.local
   resolution: "@internal/plugin-squad-hub@workspace:plugins/squad-hub"
@@ -6553,11 +6578,17 @@ __metadata:
     "@backstage/cli": "npm:^0.37.0"
     "@backstage/core-components": "npm:^0.18.17"
     "@backstage/frontend-plugin-api": "npm:^1.1.0"
+    "@backstage/frontend-test-utils": "npm:^1.0.1"
     "@backstage/plugin-catalog-react": "npm:^4.1.0"
     "@internal/plugin-ops-integrations": "npm:0.1.0"
+    "@internal/plugin-org-governance": "npm:0.1.0"
     "@internal/plugin-uat-k8s-ops": "npm:0.1.0"
+    "@internal/shared-types": "npm:0.1.0"
     "@material-ui/core": "npm:^4.12.2"
     "@material-ui/icons": "npm:^4.9.1"
+    "@testing-library/jest-dom": "npm:^6.0.0"
+    "@testing-library/react": "npm:^16.0.0"
+    "@testing-library/user-event": "npm:^14.0.0"
   peerDependencies:
     react: ^18.0.2
     react-dom: ^18.0.2
@@ -14942,6 +14973,7 @@ __metadata:
     "@backstage-community/plugin-jenkins": "npm:^0.37.1"
     "@backstage-community/plugin-redhat-argocd": "npm:^2.3.0"
     "@backstage-community/plugin-vault": "npm:^0.27.1"
+    "@backstage/catalog-model": "npm:^1.10.4"
     "@backstage/cli": "npm:^0.37.0"
     "@backstage/core-components": "npm:^0.18.17"
     "@backstage/core-plugin-api": "npm:^1.13.1"
@@ -14975,6 +15007,7 @@ __metadata:
     "@backstage/ui": "npm:^0.20.1"
     "@internal/plugin-dev-toolbox": "npm:0.1.0"
     "@internal/plugin-ops-integrations": "npm:0.1.0"
+    "@internal/plugin-org-governance": "npm:0.1.0"
     "@internal/plugin-squad-hub": "npm:0.1.0"
     "@internal/plugin-uat-k8s-ops": "npm:0.1.0"
     "@internal/plugin-user-connections": "npm:0.1.0"
