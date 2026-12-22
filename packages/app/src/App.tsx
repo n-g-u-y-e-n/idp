@@ -15,9 +15,11 @@ import { homeModule } from './modules/home';
 import { argocdModule } from './modules/argocd';
 import { vaultModule } from './modules/vault';
 import { grafanaModule } from './modules/grafana';
+import { themeModule } from './modules/theme';
 
 export default createApp({
   features: [
+    themeModule,
     catalogPlugin,
     jenkinsPlugin,
     vaultPlugin,

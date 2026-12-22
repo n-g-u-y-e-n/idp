@@ -1,43 +1,43 @@
-/* Fix MUI v4 Tab hover/focus white background in Backstage dark theme.
-   Note: MUI v4 JSS generates suffixed classes like MuiTab-root-670, so match by prefix + role. */
-button[role='tab'][class*='MuiTab-root']:hover,
-button[role='tab'][class*='MuiTab-root']:focus,
-button[role='tab'][class*='MuiTab-root']:focus-visible {
-  background: var(
-    --bui-bg-neutral-1-hover,
-    rgba(255, 255, 255, 0.08)
-  ) !important;
-  color: var(--bui-fg-primary, inherit) !important;
+/* OpenChoreo Design System Tokens for Backstage UI (--bui-*) & Layout Polish */
+:root,
+[data-theme-mode='light'],
+[data-theme-name='openchoreo-light'] {
+  --bui-bg-app: #f5f6fa;
+  --bui-bg-surface-1: #ffffff;
+  --bui-bg-surface-2: #f9fafb;
+  --bui-bg-neutral-1: #f3f4f6;
+  --bui-bg-neutral-1-hover: #eef2ff;
+  --bui-fg-primary: #111827;
+  --bui-fg-secondary: #4b5563;
+  --bui-fg-muted: #6b7280;
+  --bui-border: #e5e7eb;
+  --bui-accent: #4f46e5;
+  --bui-accent-soft: #eef2ff;
+  --bui-header-bg: #5b6abf;
+  --bui-radius-md: 8px;
+  --bui-radius-lg: 10px;
 }
 
-button[role='tab'][class*='MuiTab-root'].Mui-selected:hover,
-button[role='tab'][class*='MuiTab-root'].Mui-selected:focus,
-button[role='tab'][class*='MuiTab-root'].Mui-selected:focus-visible {
-  background: var(
-    --bui-bg-neutral-1-hover,
-    rgba(255, 255, 255, 0.08)
-  ) !important;
+[data-theme-mode='dark'],
+[data-theme-name='openchoreo-dark'] {
+  --bui-bg-app: #0b0f19;
+  --bui-bg-surface-1: #111827;
+  --bui-bg-surface-2: #1f2937;
+  --bui-bg-neutral-1: #1f2937;
+  --bui-bg-neutral-1-hover: rgba(99, 102, 241, 0.16);
+  --bui-fg-primary: #f9fafb;
+  --bui-fg-secondary: #d1d5db;
+  --bui-fg-muted: #9ca3af;
+  --bui-border: #1f2937;
+  --bui-accent: #818cf8;
+  --bui-accent-soft: rgba(99, 102, 241, 0.18);
+  --bui-header-bg: #312e81;
+  --bui-radius-md: 8px;
+  --bui-radius-lg: 10px;
 }
 
-/* Prevent cramped chip rows and mid-word column crushing in Backstage tables */
-[class*='BackstageTable-root'] table[class*='MuiTable-root'] th {
-  white-space: nowrap;
-}
-
-[class*='BackstageTable-root'] table[class*='MuiTable-root'] td {
-  padding-top: 8px !important;
-  padding-bottom: 8px !important;
-  word-break: normal;
-  overflow-wrap: break-word;
-}
-
-[class*='BackstageTable-root'] table[class*='MuiTable-root'] th:first-child,
-[class*='BackstageTable-root'] table[class*='MuiTable-root'] td:first-child {
-  min-width: 190px;
-}
-
-[class*='BackstageTable-root']
-  table[class*='MuiTable-root']
-  [class*='MuiChip-root'] {
-  margin: 3px 4px 3px 0 !important;
+body {
+  background-color: var(--bui-bg-app);
+  color: var(--bui-fg-primary);
+  -webkit-font-smoothing: antialiased;
 }

@@ -21,13 +21,18 @@ const useStyles = makeStyles(theme => ({
     justifyContent: 'center',
   },
   nestedContainer: {
-    backgroundColor: 'rgba(0, 0, 0, 0.14)',
-    borderLeft: `2px solid rgba(255, 255, 255, 0.12)`,
-    marginLeft: 18,
+    backgroundColor:
+      theme.palette.type === 'dark'
+        ? 'rgba(255, 255, 255, 0.03)'
+        : 'rgba(79, 70, 229, 0.03)',
+    borderLeft: `2px solid ${theme.palette.divider}`,
+    marginLeft: 22,
+    marginRight: 8,
+    borderRadius: '0 8px 8px 0',
   },
   nestedItem: {
-    height: 40,
-    width: '100% !important',
+    height: 36,
+    width: '100%',
     paddingLeft: theme.spacing(1),
     boxSizing: 'border-box',
   },

@@ -1,6 +1,5 @@
 import {
   Link,
-  sidebarConfig,
   useSidebarOpenState,
 } from '@backstage/core-components';
 import { makeStyles } from '@material-ui/core';
@@ -9,16 +8,18 @@ import { LogoIcon } from './LogoIcon';
 
 const useSidebarLogoStyles = makeStyles({
   root: {
-    width: sidebarConfig.drawerWidthClosed,
-    height: 3 * sidebarConfig.logoHeight,
+    width: '100%',
+    height: 64,
     display: 'flex',
     flexFlow: 'row nowrap',
     alignItems: 'center',
-    marginBottom: -14,
+    padding: '0 18px',
+    boxSizing: 'border-box',
   },
   link: {
-    width: sidebarConfig.drawerWidthClosed,
-    marginLeft: 24,
+    display: 'inline-flex',
+    alignItems: 'center',
+    textDecoration: 'none',
   },
 });
 
