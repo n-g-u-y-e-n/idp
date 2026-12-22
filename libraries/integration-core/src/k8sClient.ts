@@ -9,6 +9,8 @@ export interface NonProdK8sClusterConfig {
   title?: string;
   url: string;
   serviceAccountToken?: string;
+  clientCert?: string;
+  clientKey?: string;
   caData?: string;
   skipTLSVerify?: boolean;
   environment?: 'dev' | 'sit' | 'uat';
@@ -191,13 +193,25 @@ export const DEFAULT_EXCLUDED_NAMESPACES = new Set([
 export class ReadOnlyNonProdK8sClient {
   private readonly baseUrl: URL;
   private readonly caPem?: Buffer;
+  private readonly clientCertPem?: Buffer;
+  private readonly clientKeyPem?: Buffer;
 
   constructor(private readonly cluster: NonProdK8sClusterConfig) {
     assertNonProdTarget(cluster.name, 'kubernetes-cluster-name');
     assertNonProdTarget(cluster.url, 'kubernetes-cluster-url');
     this.baseUrl = new URL(cluster.url);
     if (cluster.caData) {
-      this.caPem = Buffer.from(cluster.caData, 'base64');
+      this.caPem = cluster.caData.includes('-----BEGIN')
+        ? Buffer.from(cluster.caData, 'utf8')
+        : Buffer.from(cluster.caData, 'base64');
+    }
+    if (cluster.clientCert && cluster.clientKey) {
+      this.clientCertPem = cluster.clientCert.includes('-----BEGIN')
+        ? Buffer.from(cluster.clientCert, 'utf8')
+        : Buffer.from(cluster.clientCert, 'base64');
+      this.clientKeyPem = cluster.clientKey.includes('-----BEGIN')
+        ? Buffer.from(cluster.clientKey, 'utf8')
+        : Buffer.from(cluster.clientKey, 'base64');
     }
   }
 
@@ -236,6 +250,8 @@ export class ReadOnlyNonProdK8sClient {
         ...(isHttps
           ? {
               ca: this.caPem,
+              cert: this.clientCertPem,
+              key: this.clientKeyPem,
               rejectUnauthorized: !this.cluster.skipTLSVerify,
             }
           : {}),

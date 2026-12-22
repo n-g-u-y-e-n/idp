@@ -20,7 +20,8 @@
     "@backstage/config": "^1.3.12",
     "@backstage/plugin-catalog-node": "^4.0.0",
     "@internal/integration-core": "0.1.0",
-    "@internal/shared-types": "0.1.0"
+    "@internal/shared-types": "0.1.0",
+    "knex": "^3.1.0"
   },
   "devDependencies": {
     "@backstage/cli": "^0.37.0"

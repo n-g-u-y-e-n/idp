@@ -56,6 +56,7 @@ export const uatK8sOpsPlugin = createBackendPlugin({
           discovery,
           audit,
           claimsStore,
+          db,
         });
 
         httpRouter.use(router);

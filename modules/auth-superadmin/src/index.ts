@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+import type { Knex } from 'knex';
 import type { Request, Response } from 'express';
 import {
   coreServices,
@@ -17,20 +19,186 @@ import {
 
 const SESSION_COOKIE_NAME = 'idp_superadmin_session';
 const SESSION_TTL_SECONDS = 8 * 60 * 60; // 8 hours
+const DEV_DEFAULT_PASSWORD = 'idp-admin';
+const MAX_FAILURES = 5;
+const LOCK_WINDOW_MS = 15 * 60 * 1000;
 
-interface SuperadminConfig {
+const scrypt = promisify(crypto.scrypt) as (
+  password: string,
+  salt: string,
+  keylen: number,
+) => Promise<Buffer>;
+
+export type PortalRole = 'admin' | 'lead' | 'developer';
+
+const ROLE_GROUPS: Record<PortalRole, string[]> = {
+  admin: [
+    'group:default/idp-admins',
+    'group:default/architecture',
+    'group:default/tech-leads',
+    'group:default/squad-leads',
+    'group:default/idp-developers',
+  ],
+  lead: [
+    'group:default/tech-leads',
+    'group:default/squad-leads',
+    'group:default/idp-developers',
+  ],
+  developer: ['group:default/idp-developers'],
+};
+
+export function resolvePortalRole(
+  username: string,
+  role: string | null | undefined,
+): PortalRole {
+  if (username.trim().toLowerCase() === 'admin') return 'admin';
+  const r = (role ?? '').trim().toLowerCase();
+  if (r === 'admin' || r === 'lead') return r;
+  return 'developer';
+}
+
+export function groupsForRole(role: PortalRole): string[] {
+  return ROLE_GROUPS[role];
+}
+
+/** `alice@example.com` -> `alice`; matches developer-portal username normalization. */
+export function toEntityName(username: string): string {
+  const local = username.trim().toLowerCase().split('@')[0];
+  return (
+    local.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'unknown'
+  );
+}
+
+export function isStaticLoginAllowed(
+  password: string,
+  production: boolean,
+): boolean {
+  return Boolean(password) && !(production && password === DEV_DEFAULT_PASSWORD);
+}
+
+/** Matches developer-portal verifyPortalPassword byte-for-byte. */
+export async function verifyPortalPassword(
+  password: string,
+  stored: string | null | undefined,
+): Promise<boolean> {
+  if (!stored) return false;
+  if (!stored.startsWith('scrypt:v1:')) return safeEqual(password, stored);
+  const [, , salt, expectedHex] = stored.split(':');
+  if (!salt || !expectedHex) return false;
+  const actual = await scrypt(password, salt, 64);
+  const expected = Buffer.from(expectedHex, 'hex');
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+export interface PortalUserRecord {
+  username: string;
+  password: string | null;
+  role: PortalRole;
+}
+
+/**
+ * Reads public.portal_users (+ public.portal_user_roles). Returns undefined if
+ * the user is missing/disabled or the table does not exist (42P01).
+ */
+export async function findPortalUser(
+  db: Knex,
+  username: string,
+): Promise<PortalUserRecord | undefined> {
+  try {
+    const row = await db
+      .withSchema('public')
+      .from('portal_users as u')
+      .leftJoin('portal_user_roles as r', 'r.username', 'u.username')
+      .whereRaw('LOWER(TRIM(u.username)) = LOWER(?)', [username.trim()])
+      .andWhere('u.enabled', true)
+      .select('u.username as username', 'u.password as password', 'u.role as role', 'r.role_name as role_name')
+      .first();
+    if (!row) return undefined;
+    return {
+      username: row.username,
+      password: row.password ?? null,
+      role: resolvePortalRole(row.username, row.role_name || row.role),
+    };
+  } catch (error) {
+    if ((error as { code?: string })?.code === '42P01') return undefined;
+    throw error;
+  }
+}
+
+type Attempt = { failures: number; firstFailureAt: number; lockedUntil: number };
+
+export class LoginThrottle {
+  private readonly attempts = new Map<string, Attempt>();
+
+  check(key: string): { allowed: boolean; retryAfterSeconds: number } {
+    const v = this.attempts.get(key);
+    if (!v) return { allowed: true, retryAfterSeconds: 0 };
+    const now = Date.now();
+    if (v.lockedUntil > now) {
+      return { allowed: false, retryAfterSeconds: Math.ceil((v.lockedUntil - now) / 1000) };
+    }
+    if (now - v.firstFailureAt > LOCK_WINDOW_MS) this.attempts.delete(key);
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  fail(key: string): void {
+    const now = Date.now();
+    if (this.attempts.size > 1000) {
+      for (const [k, entry] of this.attempts) {
+        if (entry.lockedUntil <= now && now - entry.firstFailureAt > LOCK_WINDOW_MS) {
+          this.attempts.delete(k);
+        }
+      }
+    }
+    const cur = this.attempts.get(key);
+    const v: Attempt =
+      !cur || now - cur.firstFailureAt > LOCK_WINDOW_MS
+        ? { failures: 1, firstFailureAt: now, lockedUntil: 0 }
+        : { ...cur, failures: cur.failures + 1 };
+    if (v.failures >= MAX_FAILURES) v.lockedUntil = now + LOCK_WINDOW_MS;
+    this.attempts.set(key, v);
+  }
+
+  clear(key: string): void {
+    this.attempts.delete(key);
+  }
+}
+
+export function resolveCookiePath(backendBaseUrl: string | undefined): string {
+  let prefix = '';
+  if (backendBaseUrl) {
+    try {
+      prefix = new URL(backendBaseUrl).pathname.replace(/\/+$/, '');
+    } catch {
+      prefix = '';
+    }
+  }
+  return `${prefix}/api/auth/superadmin`;
+}
+
+export interface SuperadminConfig {
   username: string;
   password: string;
   displayName: string;
   email: string;
   groups: string[];
   sessionSecret: string;
+  enablePortalUsersDb: boolean;
+  allowStaticLogin: boolean;
+  cookiePath: string;
+  production: boolean;
 }
 
 interface SessionPayload {
   sub: string;
   username: string;
+  source: 'portal_users' | 'superadmin';
   exp: number;
+}
+
+export interface LoggerLike {
+  info(message: string, meta?: object): void;
+  warn(message: string, meta?: object): void;
 }
 
 function sha256(value: string): Buffer {
@@ -77,6 +245,8 @@ function verifySession(
     ) as SessionPayload;
     if (
       typeof parsed.sub !== 'string' ||
+      typeof parsed.username !== 'string' ||
+      (parsed.source !== 'superadmin' && parsed.source !== 'portal_users') ||
       typeof parsed.exp !== 'number' ||
       Date.now() / 1000 > parsed.exp
     ) {
@@ -102,41 +272,48 @@ function parseCookies(req: Request): Record<string, string> {
     if (idx > 0) {
       const key = part.slice(0, idx).trim();
       const val = part.slice(idx + 1).trim();
-      result[key] = decodeURIComponent(val);
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        result[key] = val;
+      }
     }
   }
   return result;
 }
 
-class SuperadminAuthProvider implements AuthProviderRouteHandlers {
+export class SuperadminAuthProvider implements AuthProviderRouteHandlers {
+  private readonly throttle = new LoginThrottle();
+
   constructor(
     private readonly options: SuperadminConfig,
     private readonly resolverContext: AuthResolverContext,
     private readonly isSecureCookie: boolean,
+    private readonly getDb: () => Promise<Knex>,
+    private readonly logger: LoggerLike,
   ) {}
 
-  private async issueSuperadminIdentity() {
+  private async issueIdentity(input: {
+    entityName: string;
+    groups: string[];
+    email?: string;
+    displayName: string;
+  }) {
     const userEntityRef = stringifyEntityRef({
       kind: 'User',
       namespace: DEFAULT_NAMESPACE,
-      name: 'superadmin',
+      name: input.entityName,
     });
-
     const ownershipEntityRefs = Array.from(
-      new Set([userEntityRef, ...this.options.groups]),
+      new Set([userEntityRef, ...input.groups]),
     );
-
     const { token } = await this.resolverContext.issueToken({
-      claims: {
-        sub: userEntityRef,
-        ent: ownershipEntityRefs,
-      },
+      claims: { sub: userEntityRef, ent: ownershipEntityRefs },
     });
-
     return {
       profile: {
-        email: this.options.email,
-        displayName: this.options.displayName,
+        ...(input.email ? { email: input.email } : {}),
+        displayName: input.displayName,
       },
       backstageIdentity: {
         token,
@@ -150,6 +327,41 @@ class SuperadminAuthProvider implements AuthProviderRouteHandlers {
     };
   }
 
+  private issueStatic() {
+    return this.issueIdentity({
+      entityName: 'superadmin',
+      groups: this.options.groups,
+      email: this.options.email,
+      displayName: this.options.displayName,
+    });
+  }
+
+  private issuePortalUser(user: PortalUserRecord) {
+    const name = toEntityName(user.username);
+    return this.issueIdentity({
+      entityName: name,
+      groups: groupsForRole(user.role),
+      email: user.username.includes('@') ? user.username : undefined,
+      displayName: user.username,
+    });
+  }
+
+  private cookieOptions() {
+    return {
+      httpOnly: true,
+      sameSite: 'lax' as const,
+      secure: this.isSecureCookie,
+      path: this.options.cookiePath,
+    };
+  }
+
+  private staticMatches(username: string, password: string): boolean {
+    if (!this.options.allowStaticLogin) return false;
+    const u = safeEqual(username, this.options.username);
+    const p = safeEqual(password, this.options.password);
+    return u && p;
+  }
+
   async start(_req: Request, res: Response): Promise<void> {
     res.status(200).json({
       provider: 'superadmin',
@@ -159,10 +371,7 @@ class SuperadminAuthProvider implements AuthProviderRouteHandlers {
   }
 
   async frameHandler(req: Request, res: Response): Promise<void> {
-    const body = (req.body ?? {}) as {
-      username?: unknown;
-      password?: unknown;
-    };
+    const body = (req.body ?? {}) as { username?: unknown; password?: unknown };
     const username =
       typeof body.username === 'string' ? body.username.trim() : '';
     const password = typeof body.password === 'string' ? body.password : '';
@@ -171,63 +380,103 @@ class SuperadminAuthProvider implements AuthProviderRouteHandlers {
       throw new InputError('Username and password are required');
     }
 
-    const usernameMatch = safeEqual(username, this.options.username);
-    const passwordMatch = safeEqual(password, this.options.password);
-
-    if (!usernameMatch || !passwordMatch) {
-      throw new AuthenticationError('Invalid superadmin username or password');
-    }
-
-    const result = await this.issueSuperadminIdentity();
-
-    const sessionToken = signSession(
-      {
-        sub: result.backstageIdentity.identity.userEntityRef,
-        username: this.options.username,
-        exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
-      },
-      this.options.sessionSecret,
-    );
-
-    res.cookie(SESSION_COOKIE_NAME, sessionToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: this.isSecureCookie,
-      path: '/api/auth/superadmin',
-      maxAge: SESSION_TTL_SECONDS * 1000,
-    });
-
-    res.status(200).json(result);
-  }
-
-  async refresh(req: Request, res: Response): Promise<void> {
-    const cookies = parseCookies(req);
-    const session = verifySession(
-      cookies[SESSION_COOKIE_NAME],
-      this.options.sessionSecret,
-    );
-
-    if (!session) {
-      res.status(401).json({
+    const key = `${req.ip ?? req.socket?.remoteAddress ?? 'unknown'}:${username.toLowerCase()}`;
+    const gate = this.throttle.check(key);
+    if (!gate.allowed) {
+      this.logger.warn('auth.login.locked', { username });
+      res.setHeader('Retry-After', String(gate.retryAfterSeconds));
+      res.status(429).json({
         error: {
-          name: 'AuthenticationError',
-          message: 'No active superadmin session',
+          name: 'TooManyRequestsError',
+          message: 'Too many failed attempts. Try again later.',
         },
       });
       return;
     }
 
-    const result = await this.issueSuperadminIdentity();
+    let source: SessionPayload['source'] | undefined;
+    let result: Awaited<ReturnType<SuperadminAuthProvider['issueStatic']>> | undefined;
+    let sessionUsername = username;
+
+    if (this.staticMatches(username, password)) {
+      source = 'superadmin';
+      sessionUsername = this.options.username;
+      result = await this.issueStatic();
+    } else if (this.options.enablePortalUsersDb) {
+      const user = await findPortalUser(await this.getDb(), username);
+      if (user && (await verifyPortalPassword(password, user.password))) {
+        source = 'portal_users';
+        sessionUsername = user.username;
+        result = await this.issuePortalUser(user);
+      }
+    }
+
+    if (!source || !result) {
+      this.throttle.fail(key);
+      this.logger.warn('auth.login.failure', { username });
+      throw new AuthenticationError('Invalid username or password');
+    }
+
+    this.throttle.clear(key);
+    this.logger.info('auth.login.success', { username: sessionUsername, source });
+
+    const sessionToken = signSession(
+      {
+        sub: result.backstageIdentity.identity.userEntityRef,
+        username: sessionUsername,
+        source,
+        exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
+      },
+      this.options.sessionSecret,
+    );
+    res.cookie(SESSION_COOKIE_NAME, sessionToken, {
+      ...this.cookieOptions(),
+      maxAge: SESSION_TTL_SECONDS * 1000,
+    });
     res.status(200).json(result);
   }
 
-  async logout(_req: Request, res: Response): Promise<void> {
-    res.clearCookie(SESSION_COOKIE_NAME, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: this.isSecureCookie,
-      path: '/api/auth/superadmin',
-    });
+  async refresh(req: Request, res: Response): Promise<void> {
+    const session = verifySession(
+      parseCookies(req)[SESSION_COOKIE_NAME],
+      this.options.sessionSecret,
+    );
+    const reject = () => {
+      res.status(401).json({
+        error: {
+          name: 'AuthenticationError',
+          message: 'No active session',
+        },
+      });
+    };
+    if (!session) return reject();
+
+    if (session.source === 'superadmin') {
+      if (!this.options.allowStaticLogin) return reject();
+      res.status(200).json(await this.issueStatic());
+      return;
+    }
+
+    if (session.source === 'portal_users' && this.options.enablePortalUsersDb) {
+      const user = await findPortalUser(await this.getDb(), session.username);
+      if (!user) {
+        this.logger.warn('auth.refresh.rejected', { username: session.username });
+        res.clearCookie(SESSION_COOKIE_NAME, this.cookieOptions());
+        return reject();
+      }
+      res.status(200).json(await this.issuePortalUser(user));
+      return;
+    }
+    return reject();
+  }
+
+  async logout(req: Request, res: Response): Promise<void> {
+    const session = verifySession(
+      parseCookies(req)[SESSION_COOKIE_NAME],
+      this.options.sessionSecret,
+    );
+    this.logger.info('auth.logout', { username: session?.username });
+    res.clearCookie(SESSION_COOKIE_NAME, this.cookieOptions());
     res.status(200).json({ ok: true });
   }
 }
@@ -241,8 +490,9 @@ export const authModuleSuperadmin = createBackendModule({
         providers: authProvidersExtensionPoint,
         config: coreServices.rootConfig,
         logger: coreServices.logger,
+        database: coreServices.database,
       },
-      async init({ providers, config, logger }) {
+      async init({ providers, config, logger, database }) {
         const defaultGroups = [
           'group:default/idp-admins',
           'group:default/architecture',
@@ -253,12 +503,22 @@ export const authModuleSuperadmin = createBackendModule({
         ];
 
         const fallbackSecret =
-          config.getOptionalConfigArray('backend.auth.keys')?.[0]?.getOptionalString('secret') ??
+          config
+            .getOptionalConfigArray('backend.auth.keys')?.[0]
+            ?.getOptionalString('secret') ??
           config.getOptionalString('auth.session.secret') ??
           crypto.randomBytes(32).toString('hex');
 
-        const appBaseUrl = config.getOptionalString('app.baseUrl') ?? 'http://localhost:3000';
+        const appBaseUrl =
+          config.getOptionalString('app.baseUrl') ?? 'http://localhost:3000';
         const isSecureCookie = appBaseUrl.startsWith('https://');
+        const cookiePath = resolveCookiePath(
+          config.getOptionalString('backend.baseUrl'),
+        );
+        const production = process.env.NODE_ENV === 'production';
+
+        let dbPromise: Promise<Knex> | undefined;
+        const getDb = () => (dbPromise ??= database.getClient());
 
         providers.registerProvider({
           providerId: 'superadmin',
@@ -266,7 +526,8 @@ export const authModuleSuperadmin = createBackendModule({
             const username =
               providerConfig.getOptionalString('username') ?? 'superadmin';
             const password =
-              providerConfig.getOptionalString('password') ?? 'idp-admin';
+              providerConfig.getOptionalString('password') ??
+              (production ? '' : DEV_DEFAULT_PASSWORD);
             const displayName =
               providerConfig.getOptionalString('displayName') ??
               'Platform Superadmin';
@@ -278,9 +539,18 @@ export const authModuleSuperadmin = createBackendModule({
             const sessionSecret =
               providerConfig.getOptionalString('sessionSecret') ??
               fallbackSecret;
+            const enablePortalUsersDb =
+              providerConfig.getOptionalBoolean('enablePortalUsersDb') ?? true;
+
+            const allowStaticLogin = isStaticLoginAllowed(password, production);
+            if (!allowStaticLogin) {
+              logger.warn(
+                'Static break-glass superadmin login is disabled (empty or default password)',
+              );
+            }
 
             logger.info(
-              `Registered Superadmin credential auth provider (username=${username})`,
+              `Registered credential auth provider (breakGlassUser=${username}, portalUsersDb=${enablePortalUsersDb}, cookiePath=${cookiePath})`,
             );
 
             return new SuperadminAuthProvider(
@@ -291,9 +561,15 @@ export const authModuleSuperadmin = createBackendModule({
                 email,
                 groups,
                 sessionSecret,
+                enablePortalUsersDb,
+                allowStaticLogin,
+                cookiePath,
+                production,
               },
               resolverContext,
               isSecureCookie,
+              getDb,
+              logger,
             );
           },
         });

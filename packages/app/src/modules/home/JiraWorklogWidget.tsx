@@ -583,8 +583,8 @@ export const JiraWorklogWidget = () => {
 
       {/* Bottom Row: Recent Worklogs & Assigned Issues Tables */}
       <Grid container spacing={2}>
-        <Grid item xs={12} md={6}>
-          <Paper variant="outlined" style={{ padding: 16, height: '100%' }}>
+        <Grid item xs={12} md={6} style={{ minWidth: 0 }}>
+          <Paper variant="outlined" style={{ padding: 16, height: '100%', overflow: 'hidden' }}>
             <Box
               display="flex"
               justifyContent="space-between"
@@ -599,6 +599,7 @@ export const JiraWorklogWidget = () => {
               </Typography>
             </Box>
 
+            <Box style={{ overflowX: 'auto' }}>
             <Table size="small">
               <TableHead>
                 <TableRow>
@@ -664,11 +665,12 @@ export const JiraWorklogWidget = () => {
                 )}
               </TableBody>
             </Table>
+            </Box>
           </Paper>
         </Grid>
 
-        <Grid item xs={12} md={6}>
-          <Paper variant="outlined" style={{ padding: 16, height: '100%' }}>
+        <Grid item xs={12} md={6} style={{ minWidth: 0 }}>
+          <Paper variant="outlined" style={{ padding: 16, height: '100%', overflow: 'hidden' }}>
             <Box
               display="flex"
               justifyContent="space-between"
@@ -683,6 +685,7 @@ export const JiraWorklogWidget = () => {
               </Typography>
             </Box>
 
+            <Box style={{ overflowX: 'auto' }}>
             <Table size="small">
               <TableHead>
                 <TableRow>
@@ -733,6 +736,7 @@ export const JiraWorklogWidget = () => {
                 )}
               </TableBody>
             </Table>
+            </Box>
           </Paper>
         </Grid>
       </Grid>

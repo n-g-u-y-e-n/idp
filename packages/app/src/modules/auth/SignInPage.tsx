@@ -4,6 +4,8 @@ import {
   Button,
   Card,
   CardContent,
+  IconButton,
+  InputAdornment,
   Tab,
   Tabs,
   TextField,
@@ -11,6 +13,8 @@ import {
 } from '@material-ui/core';
 import LockIcon from '@material-ui/icons/Lock';
 import BusinessIcon from '@material-ui/icons/Business';
+import Visibility from '@material-ui/icons/Visibility';
+import VisibilityOff from '@material-ui/icons/VisibilityOff';
 import {
   BackstageUserIdentity,
   discoveryApiRef,
@@ -22,7 +26,7 @@ import {
 import { SignInPageProps } from '@backstage/plugin-app-react';
 import { Progress, UserIdentity } from '@backstage/core-components';
 
-interface SuperadminAuthPayload {
+interface PortalAuthPayload {
   profile: ProfileInfo;
   backstageIdentity: {
     token: string;
@@ -31,13 +35,13 @@ interface SuperadminAuthPayload {
   };
 }
 
-class SuperadminIdentityApi implements IdentityApi {
-  private current: SuperadminAuthPayload;
+class PortalCredentialsIdentityApi implements IdentityApi {
+  private current: PortalAuthPayload;
   private expiresAtMs: number;
 
   constructor(
     private readonly authBaseUrl: string,
-    initial: SuperadminAuthPayload,
+    initial: PortalAuthPayload,
   ) {
     this.current = initial;
     const ttl = initial.backstageIdentity.expiresInSeconds ?? 3600;
@@ -60,7 +64,7 @@ class SuperadminIdentityApi implements IdentityApi {
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
       });
       if (response.ok) {
-        const refreshed = (await response.json()) as SuperadminAuthPayload;
+        const refreshed = (await response.json()) as PortalAuthPayload;
         this.current = refreshed;
         const ttl = refreshed.backstageIdentity.expiresInSeconds ?? 3600;
         this.expiresAtMs = Date.now() + Math.max(ttl - 120, 60) * 1000;
@@ -82,13 +86,14 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
   const discoveryApi = useApi(discoveryApiRef);
   const microsoftAuthApi = useApi(microsoftAuthApiRef);
 
-  const [mode, setMode] = useState<'entra' | 'superadmin'>('entra');
+  const [mode, setMode] = useState<'entra' | 'account'>('entra');
   const [checkingSession, setCheckingSession] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [username, setUsername] = useState('superadmin');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
 
   // Attempt silent session restoration (Superadmin cookie first, then Entra SSO)
   useEffect(() => {
@@ -102,8 +107,8 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
           headers: { 'X-Requested-With': 'XMLHttpRequest' },
         });
         if (!cancelled && res.ok) {
-          const payload = (await res.json()) as SuperadminAuthPayload;
-          onSignInSuccess(new SuperadminIdentityApi(authBaseUrl, payload));
+          const payload = (await res.json()) as PortalAuthPayload;
+          onSignInSuccess(new PortalCredentialsIdentityApi(authBaseUrl, payload));
           return;
         }
       } catch {
@@ -158,14 +163,14 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
       setError(
         err instanceof Error
           ? err.message
-          : 'Microsoft Entra sign-in failed. Check SSO configuration or use Superadmin.',
+          : 'Microsoft Entra sign-in failed. Try again or use Account.',
       );
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleSuperadminSubmit = async (e: FormEvent) => {
+  const handleAccountSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
@@ -184,12 +189,21 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
         },
       );
       if (!response.ok) {
-        let message = `Sign-in failed (${response.status})`;
+        let message =
+          response.status === 401
+            ? 'Invalid username or password'
+            : `Sign-in failed (${response.status})`;
+        if (response.status === 429) {
+          const retry = Number(response.headers.get('Retry-After'));
+          message = retry > 0
+            ? `Too many attempts. Try again in ${Math.ceil(retry / 60)} min.`
+            : 'Too many attempts. Try again later.';
+        }
         try {
           const errJson = (await response.json()) as {
             error?: { message?: string };
           };
-          if (errJson.error?.message) {
+          if (errJson.error?.message && response.status !== 401 && response.status !== 429) {
             message = errJson.error.message;
           }
         } catch {
@@ -197,8 +211,8 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
         }
         throw new Error(message);
       }
-      const payload = (await response.json()) as SuperadminAuthPayload;
-      onSignInSuccess(new SuperadminIdentityApi(authBaseUrl, payload));
+      const payload = (await response.json()) as PortalAuthPayload;
+      onSignInSuccess(new PortalCredentialsIdentityApi(authBaseUrl, payload));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -263,14 +277,15 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
               label="Entra ID"
             />
             <Tab
-              value="superadmin"
+              value="account"
               icon={<LockIcon fontSize="small" />}
-              label="Superadmin"
+              label="Account"
             />
           </Tabs>
 
           {error && (
             <Box
+              role="alert"
               mb={2}
               p={1.5}
               style={{
@@ -295,12 +310,13 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
               startIcon={<BusinessIcon />}
               onClick={handleEntraSignIn}
             >
-              {submitting ? 'Redirecting…' : 'Sign in with Microsoft Entra ID'}
+              {submitting ? 'Redirecting…' : 'Sign in with Microsoft'}
             </Button>
           ) : (
-            <form onSubmit={handleSuperadminSubmit}>
+            <form onSubmit={handleAccountSubmit}>
               <Box display="flex" flexDirection="column" style={{ gap: 14 }}>
                 <TextField
+                  id="signin-username"
                   label="Username"
                   variant="outlined"
                   size="small"
@@ -311,8 +327,9 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
                   onChange={e => setUsername(e.target.value)}
                 />
                 <TextField
+                  id="signin-password"
                   label="Password"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   variant="outlined"
                   size="small"
                   fullWidth
@@ -320,6 +337,22 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
                   autoComplete="current-password"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
+                  InputProps={{
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton
+                          size="small"
+                          aria-label={
+                            showPassword ? 'Hide password' : 'Show password'
+                          }
+                          onClick={() => setShowPassword(v => !v)}
+                          edge="end"
+                        >
+                          {showPassword ? <VisibilityOff /> : <Visibility />}
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  }}
                 />
                 <Button
                   type="submit"

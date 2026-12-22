@@ -14,7 +14,9 @@
     "clean": "backstage-cli package clean"
   },
   "dependencies": {
-    "@internal/shared-types": "0.1.0"
+    "@internal/shared-types": "0.1.0",
+    "knex": "^3.1.0",
+    "yaml": "^2.2.1"
   },
   "devDependencies": {
     "@backstage/cli": "^0.37.0"

@@ -60,6 +60,7 @@ export const userConnectionsPlugin = createBackendPlugin({
           permissions,
           audit,
           store,
+          logger,
         });
 
         httpRouter.use(router);

@@ -1,3 +1,4 @@
+import type { Knex } from 'knex';
 import {
   coreServices,
   createBackendModule,
@@ -20,6 +21,55 @@ export interface MicrosoftEntraResolverOptions {
   allowedDomains: string[];
   allowBootstrapWithoutCatalogUser: boolean;
   defaultBootstrapGroups: string[];
+  /**
+   * Optional read-only lookup of an existing developer-portal role
+   * (public.portal_user_roles.role_name) for any of the given usernames.
+   */
+  lookupPortalRole?: (usernames: string[]) => Promise<string | undefined>;
+  logger?: { info(msg: string): void; warn(msg: string): void };
+}
+
+const ROLE_GROUPS: Record<string, string[]> = {
+  admin: [
+    'group:default/idp-admins',
+    'group:default/architecture',
+    'group:default/tech-leads',
+    'group:default/squad-leads',
+    'group:default/idp-developers',
+  ],
+  lead: [
+    'group:default/tech-leads',
+    'group:default/squad-leads',
+    'group:default/idp-developers',
+  ],
+};
+
+export async function lookupPortalRoleInDb(
+  db: Knex,
+  usernames: string[],
+): Promise<string | undefined> {
+  const normalized = usernames
+    .map(u => u.trim().toLowerCase())
+    .filter(Boolean);
+  if (normalized.length === 0) return undefined;
+  try {
+    const rows = await db
+      .withSchema('public')
+      .from('portal_user_roles as r')
+      .leftJoin('portal_users as u', 'u.username', 'r.username')
+      .whereRaw('LOWER(TRIM(r.username)) = ANY(?)', [normalized])
+      .where(qb => qb.whereNull('u.enabled').orWhere('u.enabled', true))
+      .select('r.role_name as role_name');
+    const roles = rows.map(r => String(r.role_name ?? '').toLowerCase());
+    return roles.includes('admin')
+      ? 'admin'
+      : roles.includes('lead')
+        ? 'lead'
+        : roles[0];
+  } catch (error) {
+    if ((error as { code?: string })?.code === '42P01') return undefined;
+    throw error;
+  }
 }
 
 export function createMicrosoftEntraSignInResolver(
@@ -33,7 +83,13 @@ export function createMicrosoftEntraSignInResolver(
     info: SignInInfo<OAuthAuthenticatorResult<PassportProfile>>,
     ctx: AuthResolverContext,
   ) => {
-    const email = info.profile.email?.trim().toLowerCase();
+    const fullProfile = info.result?.fullProfile as PassportProfile | undefined;
+    const email = (
+      info.profile.email ??
+      fullProfile?.emails?.[0]?.value
+    )
+      ?.trim()
+      .toLowerCase();
     if (!email || !email.includes('@')) {
       throw new Error(
         'Entra SSO sign-in failed: user profile does not contain a valid email address',
@@ -51,40 +107,80 @@ export function createMicrosoftEntraSignInResolver(
       );
     }
 
-    const normalizedName = localPart.replace(/[^a-z0-9._-]/g, '-');
+    const normalizedName =
+      localPart.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') ||
+      'unknown';
     const userEntityRef = stringifyEntityRef({
       kind: 'User',
       namespace: DEFAULT_NAMESPACE,
       name: normalizedName,
     });
 
-    try {
-      return await ctx.signInWithCatalogUser({
+    const microsoftId = fullProfile?.id;
+    const strategies: Array<[string, Parameters<AuthResolverContext['signInWithCatalogUser']>[0]]> = [
+      ['email', { filter: { kind: 'User', 'spec.profile.email': email } }],
+    ];
+    if (microsoftId) {
+      strategies.push([
+        'microsoft-user-id',
+        { annotations: { 'microsoft.com/user-id': microsoftId } },
+      ]);
+    }
+    strategies.push([
+      'entity-ref',
+      {
         entityRef: {
           kind: 'User',
           namespace: DEFAULT_NAMESPACE,
           name: normalizedName,
         },
-      });
-    } catch (error) {
-      if (!options.allowBootstrapWithoutCatalogUser) {
-        throw new Error(
-          `Entra SSO sign-in denied: user "${userEntityRef}" was not found in the software catalog (${
+      },
+    ]);
+
+    let lastError: unknown;
+    for (const [name, query] of strategies) {
+      try {
+        const result = await ctx.signInWithCatalogUser(query);
+        options.logger?.info(`Entra sign-in resolved via catalog (${name}) for ${userEntityRef}`);
+        return result;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    if (!options.allowBootstrapWithoutCatalogUser) {
+      throw new Error(
+        `Entra SSO sign-in denied: user "${userEntityRef}" was not found in the software catalog (${
+          lastError instanceof Error ? lastError.message : String(lastError)
+        })`,
+      );
+    }
+
+    let groups = options.defaultBootstrapGroups;
+    let roleName: string | undefined;
+    if (options.lookupPortalRole) {
+      try {
+        roleName = await options.lookupPortalRole(
+          Array.from(new Set([email, normalizedName])),
+        );
+      } catch (error) {
+        options.logger?.warn(
+          `Entra sign-in: portal role lookup failed, using default groups (${
             error instanceof Error ? error.message : String(error)
           })`,
         );
       }
-
-      const ownershipRefs = Array.from(
-        new Set([userEntityRef, ...options.defaultBootstrapGroups]),
-      );
-      return ctx.issueToken({
-        claims: {
-          sub: userEntityRef,
-          ent: ownershipRefs,
-        },
-      });
+      const inherited = roleName ? ROLE_GROUPS[roleName] : undefined;
+      if (inherited) groups = inherited;
     }
+    options.logger?.info(
+      `Entra sign-in bootstrapped ${userEntityRef} (inheritedRole=${roleName ?? 'none'})`,
+    );
+
+    const ownershipRefs = Array.from(new Set([userEntityRef, ...groups]));
+    return ctx.issueToken({
+      claims: { sub: userEntityRef, ent: ownershipRefs },
+    });
   };
 }
 
@@ -97,8 +193,9 @@ export const authModuleMicrosoftEntra = createBackendModule({
         providers: authProvidersExtensionPoint,
         config: coreServices.rootConfig,
         logger: coreServices.logger,
+        database: coreServices.database,
       },
-      async init({ providers, config, logger }) {
+      async init({ providers, config, logger, database }) {
         const allowedDomains =
           config.getOptionalStringArray('auth.entra.allowedDomains') ?? [];
         const allowBootstrapWithoutCatalogUser =
@@ -115,6 +212,9 @@ export const authModuleMicrosoftEntra = createBackendModule({
             : 'Registering Microsoft Entra SSO provider (all tenant domains allowed)',
         );
 
+        let dbPromise: Promise<Knex> | undefined;
+        const getDb = () => (dbPromise ??= database.getClient());
+
         providers.registerProvider({
           providerId: 'microsoft',
           factory: createOAuthProviderFactory({
@@ -123,6 +223,9 @@ export const authModuleMicrosoftEntra = createBackendModule({
               allowedDomains,
               allowBootstrapWithoutCatalogUser,
               defaultBootstrapGroups,
+              logger,
+              lookupPortalRole: async names =>
+                lookupPortalRoleInDb(await getDb(), names),
             }),
           }),
         });

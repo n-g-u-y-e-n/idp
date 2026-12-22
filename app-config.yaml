@@ -71,7 +71,7 @@ proxy:
       changeOrigin: true
       allowedMethods: ['GET']
       headers:
-        Authorization: Bearer ${GRAFANA_TOKEN:-}
+        Authorization: ${GRAFANA_AUTH_HEADER}
 
 auth:
   environment: development

@@ -22,9 +22,12 @@ import {
 import {
   DEFAULT_EXCLUDED_NAMESPACES,
   extractGitLabProjectSlug,
+  loadPortalK8sClustersFromDb,
+  mergeNonProdClusters,
   NonProdK8sClusterConfig,
   ReadOnlyNonProdK8sClient,
 } from '@internal/integration-core';
+import type { Knex } from 'knex';
 import {
   IDP_ANNOTATIONS,
   sanitizeEntityName,
@@ -97,6 +100,7 @@ export class UatK8sBrownfieldEntityProvider implements EntityProvider {
     private readonly logger: LoggerService,
     private readonly discovery: DiscoveryService,
     private readonly auth: AuthService,
+    private readonly getDb?: () => Promise<Knex>,
   ) {}
 
   getProviderName(): string {
@@ -166,10 +170,24 @@ export class UatK8sBrownfieldEntityProvider implements EntityProvider {
       return;
     }
 
-    const clusters = readConfiguredNonProdClusters(this.config, this.logger);
+    const configClusters = readConfiguredNonProdClusters(
+      this.config,
+      this.logger,
+    );
+    const portalDbEnabled =
+      this.config.getOptionalBoolean('kubernetes.portalDb.enabled') ?? true;
+    const dbClusters =
+      portalDbEnabled && this.getDb
+        ? await loadPortalK8sClustersFromDb(await this.getDb(), this.logger)
+        : [];
+    const clusters = mergeNonProdClusters(
+      configClusters,
+      dbClusters,
+      this.logger,
+    );
     if (clusters.length === 0) {
       this.logger.info(
-        'UAT K8s brownfield discovery: no clusters configured under kubernetes.clusterLocatorMethods',
+        'UAT K8s brownfield discovery: no non-prod clusters found in kubernetes.clusterLocatorMethods or public.portal_k8s_clusters',
       );
       return;
     }
@@ -356,17 +374,34 @@ export const catalogModuleUatK8sBrownfield = createBackendModule({
       deps: {
         catalog: catalogProcessingExtensionPoint,
         config: coreServices.rootConfig,
+        database: coreServices.database,
         logger: coreServices.logger,
         scheduler: coreServices.scheduler,
         discovery: coreServices.discovery,
         auth: coreServices.auth,
       },
-      async init({ catalog, config, logger, scheduler, discovery, auth }) {
+      async init({
+        catalog,
+        config,
+        database,
+        logger,
+        scheduler,
+        discovery,
+        auth,
+      }) {
+        let dbPromise: Promise<Knex> | undefined;
+        const getDb = () => {
+          if (!dbPromise) {
+            dbPromise = database.getClient();
+          }
+          return dbPromise;
+        };
         const provider = new UatK8sBrownfieldEntityProvider(
           config,
           logger,
           discovery,
           auth,
+          getDb,
         );
         catalog.addEntityProvider(provider);
 

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   AuthService,
   HttpAuthService,
+  LoggerService,
   PermissionsService,
   RootConfigService,
 } from '@backstage/backend-plugin-api';
@@ -42,7 +43,7 @@ export const userConnectionsWritePermission = createPermission({
 const providerIdSchema = z.enum(['gitlab', 'jira', 'argocd', 'jenkins']);
 
 const upsertConnectionSchema = z.object({
-  baseUrl: z.string().url().max(512).optional().or(z.literal('')),
+  baseUrl: z.url().max(512).optional().or(z.literal('')),
   username: z.string().max(256).optional(),
   token: z.string().min(4).max(4096),
 });
@@ -76,6 +77,7 @@ function getProviderCatalog(config: RootConfigService): ProviderMetadata[] {
       label: 'Jira',
       description: 'Sprint issues and team backlog queries.',
       defaultBaseUrl:
+        config.getOptionalString('opsIntegrations.jira.url') ??
         config.getOptionalString('opsIntegrations.jira.baseUrl') ??
         'https://jira.example.com',
       requiresUsername: true,
@@ -101,25 +103,30 @@ function getProviderCatalog(config: RootConfigService): ProviderMetadata[] {
   ];
 }
 
-async function testUpstreamConnection(params: {
-  provider: ConnectionProviderId;
-  baseUrl: string;
-  username?: string;
-  token: string;
-}): Promise<{ status: ConnectionStatus; message: string }> {
+async function testUpstreamConnection(
+  params: {
+    provider: ConnectionProviderId;
+    baseUrl: string;
+    username?: string;
+    token: string;
+  },
+  logger: LoggerService,
+): Promise<{ status: ConnectionStatus; message: string }> {
   const base = params.baseUrl.replace(/\/+$/, '');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
+  const startedAt = Date.now();
+  let url = '';
+  let authScheme = 'none';
 
   try {
-    let url = '';
     const headers: Record<string, string> = { Accept: 'application/json' };
 
     if (params.provider === 'gitlab') {
       url = `${base}/api/v4/user`;
       headers['PRIVATE-TOKEN'] = params.token;
     } else if (params.provider === 'jira') {
-      url = `${base}/rest/api/2/myself`;
+      url = `${base}/rest/api/3/myself`;
       if (params.username) {
         const basic = Buffer.from(
           `${params.username}:${params.token}`,
@@ -145,11 +152,52 @@ async function testUpstreamConnection(params: {
       }
     }
 
+    authScheme = headers.Authorization?.split(' ')[0] ?? 'none';
+    const proxyEnv = {
+      httpsProxy: process.env.HTTPS_PROXY ?? process.env.https_proxy,
+      noProxy: process.env.NO_PROXY ?? process.env.no_proxy,
+    };
+    logger.info(`Testing ${params.provider} connection: GET ${url}`, {
+      provider: params.provider,
+      url,
+      authScheme,
+      hasUsername: Boolean(params.username),
+      tokenLength: params.token.length,
+      timeoutMs: 5000,
+      ...proxyEnv,
+    });
+
     const res = await fetch(url, {
       method: 'GET',
       headers,
       signal: controller.signal,
     });
+
+    const elapsedMs = Date.now() - startedAt;
+    const logFields = {
+      provider: params.provider,
+      url,
+      status: res.status,
+      elapsedMs,
+      redirected: res.redirected,
+      finalUrl: res.url,
+      contentType: res.headers.get('content-type'),
+      wwwAuthenticate: res.headers.get('www-authenticate'),
+      loginReason: res.headers.get('x-seraph-loginreason'),
+      authDeniedReason: res.headers.get('x-authentication-denied-reason'),
+      requestId: res.headers.get('x-arequestid'),
+    };
+    const bodySnippet = (await res.text().catch(() => '')).slice(0, 1000);
+    const level = res.ok ? 'info' : 'warn';
+    logger[level](
+      `${params.provider} connection test ${res.ok ? 'succeeded' : 'got non-2xx'}`,
+      {
+        ...logFields,
+        statusText: res.statusText,
+        responseHeaders: Object.fromEntries(res.headers.entries()),
+        bodySnippet,
+      },
+    );
 
     if (res.ok) {
       return { status: 'CONNECTED', message: `Verified (${res.status} OK)` };
@@ -171,6 +219,19 @@ async function testUpstreamConnection(params: {
       message: `Upstream returned HTTP ${res.status}`,
     };
   } catch (err) {
+    const cause = err instanceof Error ? (err.cause as any) : undefined;
+    logger.error(`${params.provider} connection test failed`, {
+      provider: params.provider,
+      url,
+      authScheme,
+      elapsedMs: Date.now() - startedAt,
+      aborted: controller.signal.aborted,
+      errorName: err instanceof Error ? err.name : undefined,
+      errorMessage: err instanceof Error ? err.message : String(err),
+      causeCode: cause?.code,
+      causeMessage: cause?.message,
+      causeHostname: cause?.hostname,
+    });
     return {
       status: 'UNAVAILABLE',
       message: `Saved locally, but upstream ${base} is unreachable from this network (${err instanceof Error ? err.message : String(err)})`,
@@ -217,12 +278,14 @@ export interface UserConnectionsRouterOptions {
   permissions: PermissionsService;
   audit: AuditClient;
   store: UserConnectionsStore;
+  logger: LoggerService;
 }
 
 export async function createUserConnectionsRouter(
   options: UserConnectionsRouterOptions,
 ): Promise<express.Router> {
-  const { config, httpAuth, auth, permissions, audit, store } = options;
+  const { config, httpAuth, auth, permissions, audit, store, logger } =
+    options;
   const router = Router();
   router.use(express.json());
 
@@ -236,7 +299,7 @@ export async function createUserConnectionsRouter(
     const credentials = await httpAuth.credentials(req);
     if (!auth.isPrincipal(credentials, 'user')) {
       throw new AuthenticationError(
-        'Personal connections require an authenticated user session (Entra ID or Superadmin)',
+        'Personal connections require an authenticated user session (Entra ID or portal account)',
       );
     }
     const [decision] = await permissions.authorize([{ permission }], {
@@ -327,7 +390,7 @@ export async function createUserConnectionsRouter(
       );
     }
 
-    const result = await testUpstreamConnection(decrypted);
+    const result = await testUpstreamConnection(decrypted, logger);
     await store.updateStatus({
       userEntityRef,
       provider: providerParsed.data,

@@ -57,6 +57,7 @@
     "@internal/module-auth-microsoft-entra": "0.1.0",
     "@internal/module-auth-superadmin": "0.1.0",
     "@internal/module-catalog-backend-module-uat-k8s-brownfield": "0.1.0",
+    "@internal/module-kubernetes-backend-module-portal-db": "0.1.0",
     "@internal/module-permission-policy": "0.1.0",
     "@internal/plugin-ops-integrations-backend": "0.1.0",
     "@internal/plugin-uat-k8s-ops-backend": "0.1.0",
@@ -64,7 +65,8 @@
     "app": "0.0.0",
     "better-sqlite3": "^12.0.0",
     "node-gyp": "^13.2.0",
-    "pg": "^8.11.3"
+    "pg": "^8.11.3",
+    "undici": "^7.30.1"
   },
   "devDependencies": {
     "@backstage/cli": "^0.37.0"

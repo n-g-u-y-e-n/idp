@@ -1,5 +1,6 @@
 import express from 'express';
 import Router from 'express-promise-router';
+import type { Knex } from 'knex';
 import { z } from 'zod';
 import {
   AuthService,
@@ -20,6 +21,8 @@ import {
   DEFAULT_EXCLUDED_NAMESPACES,
   extractGitLabProjectSlug,
   K8sClusterSnapshot,
+  loadPortalK8sClustersFromDb,
+  mergeNonProdClusters,
   NonProdK8sClusterConfig,
   ReadOnlyNonProdK8sClient,
 } from '@internal/integration-core';
@@ -94,6 +97,7 @@ export interface UatK8sOpsRouterOptions {
   discovery: DiscoveryService;
   audit: AuditClient;
   claimsStore: CatalogClaimsStore;
+  db?: Knex;
 }
 
 export async function createUatK8sOpsRouter(
@@ -108,6 +112,7 @@ export async function createUatK8sOpsRouter(
     discovery,
     audit,
     claimsStore,
+    db,
   } = options;
 
   const router = Router();
@@ -143,8 +148,19 @@ export async function createUatK8sOpsRouter(
     return { credentials, actor };
   }
 
+  async function resolveClusterConfigs(): Promise<NonProdK8sClusterConfig[]> {
+    const configClusters = readConfiguredClusters(config);
+    const portalDbEnabled =
+      config.getOptionalBoolean('kubernetes.portalDb.enabled') ?? true;
+    const dbClusters =
+      portalDbEnabled && db
+        ? await loadPortalK8sClustersFromDb(db, logger)
+        : [];
+    return mergeNonProdClusters(configClusters, dbClusters, logger);
+  }
+
   async function collectSnapshots(): Promise<K8sClusterSnapshot[]> {
-    const clusterConfigs = readConfiguredClusters(config);
+    const clusterConfigs = await resolveClusterConfigs();
     return Promise.all(
       clusterConfigs.map(async cfg => {
         try {

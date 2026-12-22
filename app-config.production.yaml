@@ -3,11 +3,12 @@ app:
 
 backend:
   baseUrl: ${BACKEND_BASE_URL}
+  trustProxy: 1
   listen:
     port: 7007
-  auth:
-    keys:
-      - secret: ${BACKEND_SECRET}
+  cors:
+    origin: ${CORS_ORIGIN}
+    credentials: true
   database:
     client: pg
     pluginDivisionMode: schema
@@ -16,36 +17,80 @@ backend:
       port: ${POSTGRES_PORT:-5432}
       user: ${POSTGRES_USER}
       password: ${POSTGRES_PASSWORD}
-      database: ${POSTGRES_DB:-backstage_idp}
-      ssl:
-        rejectUnauthorized: true
+      database: ${POSTGRES_DB:-backstage}
     knexConfig:
       pool:
         min: 0
         max: 5
         idleTimeoutMillis: 300000
 
+integrations:
+  gitlab:
+    - host: ${GITLAB_HOST:-gitlab.example.com}
+      apiBaseUrl: ${GITLAB_API_BASE_URL:-https://gitlab.example.com/api/v4}
+      baseUrl: https://${GITLAB_HOST:-gitlab.example.com}
+      token: ${GITLAB_TOKEN}
+  github:
+    - host: github.com
+      token: ${GITHUB_TOKEN}
+
+userConnections:
+  encryptionKey: ${USER_CONNECTIONS_ENCRYPTION_KEY}
+
+# Microsoft egress proxy (for pods that cannot reach Microsoft directly).
+# Set MICROSOFT_AUTH_PROXY_URL (login.microsoftonline.com) and
+# MICROSOFT_GRAPH_PROXY_URL (graph.microsoft.com); read by microsoftProxyDispatcher.ts.
+microsoftProxy:
+  authUrl: ${MICROSOFT_AUTH_PROXY_URL}
+  graphUrl: ${MICROSOFT_GRAPH_PROXY_URL}
+
 auth:
   environment: production
   entra:
-    allowedDomains: []
-    allowBootstrapWithoutCatalogUser: false
+    allowedDomains: ['example.com']
+    allowBootstrapWithoutCatalogUser: true
+    defaultBootstrapGroups: ['group:default/idp-developers']
   providers:
+    superadmin:
+      username: admin
+      password: ${AUTH_SUPERADMIN_PASSWORD:-}
+      sessionSecret: ${AUTH_SESSION_SECRET}
+      enablePortalUsersDb: true
     microsoft:
       production:
         clientId: ${AUTH_MICROSOFT_CLIENT_ID}
         clientSecret: ${AUTH_MICROSOFT_CLIENT_SECRET}
         tenantId: ${AUTH_MICROSOFT_TENANT_ID}
         domainHint: ${AUTH_MICROSOFT_TENANT_ID}
+        skipUserProfile: false
 
 catalog:
+  locations:
+    - type: file
+      target: ./catalog/org/org.yaml
+      rules:
+        - allow: [Domain, Group, User]
+    - type: file
+      target: ./catalog/examples/entities.yaml
+      rules:
+        - allow: [System, Component, API, Resource]
+    - type: file
+      target: ./templates/process-api/template.yaml
+      rules:
+        - allow: [Template]
+    - type: file
+      target: ./templates/system-api/template.yaml
+      rules:
+        - allow: [Template]
   providers:
     gitlab:
       integrationMiddleware:
         host: ${GITLAB_HOST:-gitlab.example.com}
         group: ${GITLAB_ROOT_GROUP:-platform/integration-middleware}
-        branch: ${GITLAB_DEFAULT_BRANCH:-uat}
+        fallbackBranch: ${GITLAB_FALLBACK_BRANCH:-master}
         entityFilename: catalog-info.yaml
+        skipForkedRepos: true
+        includeArchivedRepos: false
         schedule:
           frequency: { minutes: 30 }
           timeout: { minutes: 10 }
@@ -61,23 +106,18 @@ catalog:
 kubernetes:
   serviceLocatorMethod:
     type: 'multiTenant'
+  portalDb:
+    enabled: true
+    refreshIntervalSeconds: 60
   clusterLocatorMethods:
     - type: 'config'
-      clusters:
-        - url: ${UAT_K8S_API_URL}
-          name: ${UAT_K8S_CLUSTER_NAME:-uat-k8s}
-          authProvider: 'serviceAccount'
-          serviceAccountToken: ${UAT_K8S_READONLY_SA_TOKEN}
-          skipTLSVerify: false
-          caData: ${UAT_K8S_CA_DATA}
+      clusters: []
 
+# Argo CD instances are injected dynamically by bootstrapEnv when UAT_ARGOCD_URL is set.
 argocd:
   appLocatorMethods:
     - type: 'config'
-      instances:
-        - name: uat-argocd
-          url: ${UAT_ARGOCD_URL}
-          token: ${UAT_ARGOCD_READONLY_TOKEN}
+      instances: []
 
 jenkins:
   baseUrl: ${JENKINS_URL}
@@ -101,7 +141,7 @@ proxy:
       changeOrigin: true
       allowedMethods: ['GET']
       headers:
-        Authorization: Bearer ${GRAFANA_TOKEN}
+        Authorization: ${GRAFANA_AUTH_HEADER}
 
 opsIntegrations:
   mode: live
