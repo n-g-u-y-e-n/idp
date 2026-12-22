@@ -37,6 +37,7 @@ const AUTHENTICATED_READ_PERMISSIONS = new Set<string>([
   'uat.k8s.read',
   'user.connections.read',
   'user.connections.write',
+  'org.governance.read',
 ]);
 
 const LEAD_OR_ADMIN_PERMISSIONS = new Set<string>([
@@ -48,11 +49,17 @@ const LEAD_OR_ADMIN_PERMISSIONS = new Set<string>([
   'scaffolder.task.cancel',
   'jenkins.execute',
   'uat.k8s.claim',
+  'org.governance.ownership.write',
 ]);
 
 const ADMIN_ONLY_PERMISSIONS = new Set<string>([
   'catalog.entity.delete',
   'catalog.location.delete',
+  'org.governance.org.write',
+  'org.governance.rbac.read',
+  'org.governance.rbac.write',
+  'org.governance.audit.read',
+  'org.governance.migration.execute',
 ]);
 
 /**

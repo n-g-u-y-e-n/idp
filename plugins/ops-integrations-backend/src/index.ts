@@ -2,7 +2,10 @@ import {
   coreServices,
   createBackendPlugin,
 } from '@backstage/backend-plugin-api';
-import { AuditClient } from '@internal/audit-client';
+import {
+  AuditClient,
+  createGovernanceServiceAuditSink,
+} from '@internal/audit-client';
 import { resolveAdapterMode } from '@internal/integration-core';
 import { NonProdEnvironment } from '@internal/shared-types';
 import { DefectDojoAdapter } from './adapters/DefectDojoAdapter';
@@ -20,6 +23,7 @@ export const opsIntegrationsPlugin = createBackendPlugin({
         httpAuth: coreServices.httpAuth,
         auth: coreServices.auth,
         permissions: coreServices.permissions,
+        discovery: coreServices.discovery,
         config: coreServices.rootConfig,
         logger: coreServices.logger,
       },
@@ -28,6 +32,7 @@ export const opsIntegrationsPlugin = createBackendPlugin({
         httpAuth,
         auth,
         permissions,
+        discovery,
         config,
         logger,
       }) {
@@ -80,21 +85,14 @@ export const opsIntegrationsPlugin = createBackendPlugin({
           environment: redisEnv,
         });
 
-        const audit = new AuditClient({
-          write: event => {
-            logger.info('IDP ops audit event', {
-              eventId: event.eventId,
-              timestampUtc: event.timestampUtc,
-              actor: event.actor,
-              action: event.action,
-              resourceType: event.resourceType,
-              resourceId: event.resourceId,
-              environment: event.environment,
-              result: event.result,
-              correlationId: event.correlationId,
-            });
-          },
-        });
+        const audit = new AuditClient(
+          createGovernanceServiceAuditSink({
+            logger,
+            discovery,
+            auth,
+            logMessage: 'IDP ops audit event',
+          }),
+        );
 
         const router = await createOpsIntegrationsRouter({
           httpAuth,

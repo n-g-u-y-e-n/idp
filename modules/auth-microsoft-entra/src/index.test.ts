@@ -166,6 +166,70 @@ describe('createMicrosoftEntraSignInResolver', () => {
       'bootstrap-token:user:default/x:user:default/x,group:default/idp-developers',
     );
   });
+
+  it('provisions and issues transitive claims via jitSignIn when available', async () => {
+    const jitSignIn = jest.fn(async () => ({
+      userSlug: 'alice',
+      userEntityRef: 'user:default/alice',
+      email: 'alice@example.com',
+      displayName: 'Alice',
+      enabled: true,
+      ownershipEntityRefs: [
+        'user:default/alice',
+        'group:default/payments-squad',
+        'group:default/it-division',
+      ],
+      roles: ['squad-lead'],
+      created: true,
+    }));
+    const resolver = createMicrosoftEntraSignInResolver({
+      allowedDomains: ['example.com'],
+      allowBootstrapWithoutCatalogUser: false,
+      defaultBootstrapGroups: [],
+      jitSignIn,
+    });
+    const ctx = makeContext(false);
+    const res = await resolver(
+      {
+        profile: { email: 'Alice@example.com', displayName: 'Alice' },
+        result: { fullProfile: { id: 'oid-alice' } } as never,
+      },
+      ctx as never,
+    );
+    expect(jitSignIn).toHaveBeenCalledWith({
+      email: 'alice@example.com',
+      displayName: 'Alice',
+      entraOid: 'oid-alice',
+      requestedSlug: 'alice',
+    });
+    expect(res.token).toBe(
+      'bootstrap-token:user:default/alice:user:default/alice,group:default/payments-squad,group:default/it-division',
+    );
+  });
+
+  it('denies sign-in when jitSignIn reports disabled user account', async () => {
+    const resolver = createMicrosoftEntraSignInResolver({
+      allowedDomains: ['example.com'],
+      allowBootstrapWithoutCatalogUser: true,
+      defaultBootstrapGroups: [],
+      jitSignIn: async () => ({
+        userSlug: 'suspended',
+        userEntityRef: 'user:default/suspended',
+        email: 'suspended@example.com',
+        displayName: 'Suspended User',
+        enabled: false,
+        ownershipEntityRefs: ['user:default/suspended'],
+        roles: [],
+        created: false,
+      }),
+    });
+    await expect(
+      resolver(
+        { profile: { email: 'suspended@example.com' }, result: {} as never },
+        makeContext(false) as never,
+      ),
+    ).rejects.toThrow(/is disabled/);
+  });
 });
 
 describe('lookupPortalRoleInDb', () => {

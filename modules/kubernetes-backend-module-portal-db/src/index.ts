@@ -1,7 +1,9 @@
 import {
+  AuthService,
   BackstageCredentials,
   coreServices,
   createBackendModule,
+  DiscoveryService,
   LoggerService,
 } from '@backstage/backend-plugin-api';
 import { ANNOTATION_KUBERNETES_AUTH_PROVIDER } from '@backstage/plugin-kubernetes-common';
@@ -15,8 +17,8 @@ import {
   KubernetesCredential,
 } from '@backstage/plugin-kubernetes-node';
 import {
-  loadPortalK8sClustersFromDb,
   PortalK8sCluster,
+  resolvePortalOrGovernedK8sClusters,
 } from '@internal/integration-core';
 import type { Knex } from 'knex';
 
@@ -92,6 +94,8 @@ export interface PortalDbClusterSupplierOptions {
   defaultSupplier: KubernetesClustersSupplier;
   getDb: () => Promise<Knex>;
   logger: LoggerService;
+  discovery?: DiscoveryService;
+  auth?: AuthService;
   refreshIntervalMs?: number;
   enabled?: boolean;
   now?: () => number;
@@ -125,10 +129,12 @@ export class PortalDbClusterSupplier implements KubernetesClustersSupplier {
       this.inFlight = (async () => {
         try {
           const db = await this.options.getDb();
-          const rows = await loadPortalK8sClustersFromDb(
+          const rows = await resolvePortalOrGovernedK8sClusters({
+            discovery: this.options.discovery,
+            auth: this.options.auth,
             db,
-            this.options.logger,
-          );
+            logger: this.options.logger,
+          });
           const mapped = rows.map(toBackstageClusterDetails);
           this.cachedDbClusters = mapped;
           this.cacheExpiresAt = this.now() + this.refreshIntervalMs;
@@ -179,9 +185,19 @@ export const kubernetesModulePortalDb = createBackendModule({
         authStrategy: kubernetesAuthStrategyExtensionPoint,
         config: coreServices.rootConfig,
         database: coreServices.database,
+        discovery: coreServices.discovery,
+        auth: coreServices.auth,
         logger: coreServices.logger,
       },
-      async init({ clusterSupplier, authStrategy, config, database, logger }) {
+      async init({
+        clusterSupplier,
+        authStrategy,
+        config,
+        database,
+        discovery,
+        auth,
+        logger,
+      }) {
         authStrategy.addAuthStrategy(
           PORTAL_DB_X509_AUTH_PROVIDER,
           new PortalDbX509AuthStrategy(),
@@ -207,6 +223,8 @@ export const kubernetesModulePortalDb = createBackendModule({
           return new PortalDbClusterSupplier({
             defaultSupplier,
             getDb,
+            discovery,
+            auth,
             logger,
             enabled,
             refreshIntervalMs: refreshSeconds * 1000,

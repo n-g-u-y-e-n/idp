@@ -22,10 +22,10 @@ import {
 import {
   DEFAULT_EXCLUDED_NAMESPACES,
   extractGitLabProjectSlug,
-  loadPortalK8sClustersFromDb,
   mergeNonProdClusters,
   NonProdK8sClusterConfig,
   ReadOnlyNonProdK8sClient,
+  resolvePortalOrGovernedK8sClusters,
 } from '@internal/integration-core';
 import type { Knex } from 'knex';
 import {
@@ -113,24 +113,34 @@ export class UatK8sBrownfieldEntityProvider implements EntityProvider {
 
   private async fetchClaims(): Promise<Map<string, WorkloadClaim>> {
     const map = new Map<string, WorkloadClaim>();
-    try {
-      const baseUrl = await this.discovery.getBaseUrl('uat-k8s-ops');
-      const { token } = await this.auth.getPluginRequestToken({
-        onBehalfOf: await this.auth.getOwnServiceCredentials(),
-        targetPluginId: 'uat-k8s-ops',
-      });
-      const res = await fetch(`${baseUrl}/claims`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        return map;
+    const own = await this.auth
+      .getOwnServiceCredentials()
+      .catch(() => undefined);
+    if (!own) return map;
+
+    for (const targetPluginId of ['org-governance', 'uat-k8s-ops'] as const) {
+      try {
+        const baseUrl = await this.discovery.getBaseUrl(targetPluginId);
+        const { token } = await this.auth.getPluginRequestToken({
+          onBehalfOf: own,
+          targetPluginId,
+        });
+        const res = await fetch(`${baseUrl}/claims`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) {
+          continue;
+        }
+        const data = (await res.json()) as { items?: WorkloadClaim[] };
+        for (const item of data.items ?? []) {
+          map.set(item.workloadName.toLowerCase(), item);
+        }
+        if (map.size > 0 || targetPluginId === 'org-governance') {
+          return map;
+        }
+      } catch {
+        // Target plugin may still be starting up; try fallback
       }
-      const data = (await res.json()) as { items?: WorkloadClaim[] };
-      for (const item of data.items ?? []) {
-        map.set(item.workloadName.toLowerCase(), item);
-      }
-    } catch {
-      // uat-k8s-ops may still be starting up; proceed with observed defaults
     }
     return map;
   }
@@ -176,10 +186,14 @@ export class UatK8sBrownfieldEntityProvider implements EntityProvider {
     );
     const portalDbEnabled =
       this.config.getOptionalBoolean('kubernetes.portalDb.enabled') ?? true;
-    const dbClusters =
-      portalDbEnabled && this.getDb
-        ? await loadPortalK8sClustersFromDb(await this.getDb(), this.logger)
-        : [];
+    const dbClusters = portalDbEnabled
+      ? await resolvePortalOrGovernedK8sClusters({
+          discovery: this.discovery,
+          auth: this.auth,
+          db: this.getDb ? await this.getDb() : undefined,
+          logger: this.logger,
+        })
+      : [];
     const clusters = mergeNonProdClusters(
       configClusters,
       dbClusters,

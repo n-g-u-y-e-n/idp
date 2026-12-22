@@ -21,10 +21,10 @@ import {
   DEFAULT_EXCLUDED_NAMESPACES,
   extractGitLabProjectSlug,
   K8sClusterSnapshot,
-  loadPortalK8sClustersFromDb,
   mergeNonProdClusters,
   NonProdK8sClusterConfig,
   ReadOnlyNonProdK8sClient,
+  resolvePortalOrGovernedK8sClusters,
 } from '@internal/integration-core';
 import { sanitizeEntityName } from '@internal/shared-types';
 import { CatalogClaimsStore, WorkloadClaimRecord } from './claimsStore';
@@ -152,11 +152,79 @@ export async function createUatK8sOpsRouter(
     const configClusters = readConfiguredClusters(config);
     const portalDbEnabled =
       config.getOptionalBoolean('kubernetes.portalDb.enabled') ?? true;
-    const dbClusters =
-      portalDbEnabled && db
-        ? await loadPortalK8sClustersFromDb(db, logger)
-        : [];
+    const dbClusters = portalDbEnabled
+      ? await resolvePortalOrGovernedK8sClusters({
+          discovery,
+          auth,
+          db,
+          logger,
+        })
+      : [];
     return mergeNonProdClusters(configClusters, dbClusters, logger);
+  }
+
+  async function listGovernedOrLocalClaims(
+    localOnly = false,
+  ): Promise<WorkloadClaimRecord[]> {
+    if (!localOnly) {
+      try {
+        const baseUrl = await discovery.getBaseUrl('org-governance');
+        const own = await auth.getOwnServiceCredentials();
+        const { token } = await auth.getPluginRequestToken({
+          onBehalfOf: own,
+          targetPluginId: 'org-governance',
+        });
+        const res = await fetch(`${baseUrl}/claims`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { items?: WorkloadClaimRecord[] };
+          if (Array.isArray(data.items)) {
+            return data.items;
+          }
+        }
+      } catch {
+        // Fall back to local claimsStore when org-governance is unavailable
+      }
+    }
+    return claimsStore.listClaims();
+  }
+
+  async function upsertGovernedOrLocalClaim(
+    claim: WorkloadClaimRecord,
+  ): Promise<WorkloadClaimRecord> {
+    try {
+      const baseUrl = await discovery.getBaseUrl('org-governance');
+      const own = await auth.getOwnServiceCredentials();
+      const { token } = await auth.getPluginRequestToken({
+        onBehalfOf: own,
+        targetPluginId: 'org-governance',
+      });
+      const res = await fetch(
+        `${baseUrl}/claims/${encodeURIComponent(claim.workloadName)}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            owner: claim.owner,
+            system: claim.system,
+            domain: claim.domain,
+            architectureLayer: claim.architectureLayer,
+            criticality: claim.criticality,
+            dataClassification: claim.dataClassification,
+          }),
+        },
+      );
+      if (res.ok) {
+        return (await res.json()) as WorkloadClaimRecord;
+      }
+    } catch {
+      // Fall back to local claimsStore when org-governance is unavailable
+    }
+    return claimsStore.upsertClaim(claim);
   }
 
   async function collectSnapshots(): Promise<K8sClusterSnapshot[]> {
@@ -236,13 +304,13 @@ export async function createUatK8sOpsRouter(
           e.metadata.annotations?.['backstage.io/managed-by-origin-location'] ??
           '';
         const rawProv = e.metadata.annotations?.['idp.internal/provenance'];
-        const provenance: 'governed' | 'claimed' | 'observed' = !origin.startsWith(
-          'uat-k8s-brownfield:',
-        )
-          ? 'governed'
-          : rawProv === 'claimed'
-            ? 'claimed'
-            : 'observed';
+        const provenance: 'governed' | 'claimed' | 'observed' =
+          !origin.startsWith('uat-k8s-brownfield:') &&
+          !origin.startsWith('brownfield-inventory:')
+            ? 'governed'
+            : rawProv === 'claimed' || rawProv === 'rule-matched'
+              ? 'claimed'
+              : 'observed';
         map.set(e.metadata.name.toLowerCase(), {
           entityRef: `component:${ns}/${e.metadata.name}`,
           owner: typeof e.spec?.owner === 'string' ? e.spec.owner : undefined,
@@ -319,7 +387,7 @@ export async function createUatK8sOpsRouter(
 
     const [snapshots, claimsList, catalogMap] = await Promise.all([
       collectSnapshots(),
-      claimsStore.listClaims(),
+      listGovernedOrLocalClaims(),
       fetchCatalogComponents(),
     ]);
 
@@ -532,7 +600,8 @@ export async function createUatK8sOpsRouter(
 
   router.get('/claims', async (req, res) => {
     await requirePerm(req, uatK8sReadPermission, true);
-    const items = await claimsStore.listClaims();
+    const localOnly = String(req.query.localOnly ?? '') === 'true';
+    const items = await listGovernedOrLocalClaims(localOnly);
     res.json({ items });
   });
 
@@ -543,7 +612,7 @@ export async function createUatK8sOpsRouter(
       throw new InputError(`Invalid claim payload: ${parsed.error.message}`);
     }
     const workloadName = sanitizeEntityName(req.params.workloadName);
-    const saved = await claimsStore.upsertClaim({
+    const saved = await upsertGovernedOrLocalClaim({
       workloadName,
       owner: parsed.data.owner,
       system: parsed.data.system,

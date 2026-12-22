@@ -2,7 +2,13 @@ import crypto from 'node:crypto';
 import type { Knex } from 'knex';
 import { ConnectionStatus } from '@internal/shared-types';
 
-export type ConnectionProviderId = 'gitlab' | 'jira' | 'argocd' | 'jenkins';
+export type ConnectionProviderId =
+  | 'gitlab'
+  | 'jira'
+  | 'argocd'
+  | 'jenkins'
+  | 'linearb'
+  | 'splunk';
 
 export interface StoredConnectionRow {
   user_entity_ref: string;
@@ -13,6 +19,7 @@ export interface StoredConnectionRow {
   token_hint: string;
   status: ConnectionStatus;
   last_error: string | null;
+  config_json: string | null;
   last_verified_at: Date | string | null;
   updated_at: Date | string;
 }
@@ -28,6 +35,7 @@ export interface UserConnectionSummary {
   baseUrl: string;
   username?: string;
   maskedToken?: string;
+  configJson?: Record<string, unknown>;
   lastError?: string;
   lastVerifiedAt?: string;
   updatedAt?: string;
@@ -38,6 +46,7 @@ export interface DecryptedUserConnection {
   baseUrl: string;
   username?: string;
   token: string;
+  configJson?: Record<string, unknown>;
   status: ConnectionStatus;
 }
 
@@ -114,10 +123,21 @@ export class UserConnectionsStore {
         table.string('token_hint', 64).notNullable();
         table.string('status', 64).notNullable();
         table.text('last_error').nullable();
+        table.text('config_json').nullable();
         table.timestamp('last_verified_at').nullable();
         table.timestamp('updated_at').notNullable();
         table.primary(['user_entity_ref', 'provider']);
       });
+    } else {
+      const hasConfigCol = await this.db.schema.hasColumn(
+        TABLE_NAME,
+        'config_json',
+      );
+      if (!hasConfigCol) {
+        await this.db.schema.alterTable(TABLE_NAME, table => {
+          table.text('config_json').nullable();
+        });
+      }
     }
     this.initialized = true;
   }
@@ -144,11 +164,20 @@ export class UserConnectionsStore {
     if (!row) {
       return null;
     }
+    let configJson: Record<string, unknown> | undefined;
+    if (row.config_json) {
+      try {
+        configJson = JSON.parse(row.config_json) as Record<string, unknown>;
+      } catch {
+        configJson = undefined;
+      }
+    }
     return {
       provider,
       baseUrl: row.base_url || defaultBaseUrl,
       username: row.username ?? undefined,
       token: this.cipher.decrypt(row.encrypted_token),
+      configJson,
       status: row.status,
     };
   }
@@ -159,6 +188,7 @@ export class UserConnectionsStore {
     baseUrl?: string;
     username?: string;
     token: string;
+    configJson?: Record<string, unknown> | null;
     status?: ConnectionStatus;
     lastError?: string | null;
     lastVerifiedAt?: Date | null;
@@ -166,22 +196,32 @@ export class UserConnectionsStore {
     await this.ensureTable();
     const userKey = params.userEntityRef.toLowerCase();
     const now = new Date();
+    const existing = await this.db<StoredConnectionRow>(TABLE_NAME)
+      .where({ user_entity_ref: userKey, provider: params.provider })
+      .first();
+    const serializedConfig =
+      params.configJson !== undefined
+        ? params.configJson
+          ? JSON.stringify(params.configJson)
+          : null
+        : existing?.config_json ?? null;
+    const rawToken = params.token.trim() || '__MIGRATED_PLACEHOLDER__';
     const record: StoredConnectionRow = {
       user_entity_ref: userKey,
       provider: params.provider,
-      base_url: params.baseUrl?.trim() || null,
-      username: params.username?.trim() || null,
-      encrypted_token: this.cipher.encrypt(params.token.trim()),
-      token_hint: maskSecretToken(params.token),
+      base_url: params.baseUrl?.trim() || existing?.base_url || null,
+      username: params.username?.trim() || existing?.username || null,
+      encrypted_token: this.cipher.encrypt(rawToken),
+      token_hint: params.token.trim()
+        ? maskSecretToken(params.token)
+        : '•••••• (refresh required)',
       status: params.status ?? 'CONNECTED',
       last_error: params.lastError ?? null,
+      config_json: serializedConfig,
       last_verified_at: params.lastVerifiedAt ?? null,
       updated_at: now,
     };
 
-    const existing = await this.db(TABLE_NAME)
-      .where({ user_entity_ref: userKey, provider: params.provider })
-      .first();
     if (existing) {
       await this.db(TABLE_NAME)
         .where({ user_entity_ref: userKey, provider: params.provider })
@@ -190,6 +230,39 @@ export class UserConnectionsStore {
       await this.db(TABLE_NAME).insert(record);
     }
     return record;
+  }
+
+  async upsertConfigOnly(params: {
+    userEntityRef: string;
+    provider: ConnectionProviderId;
+    configJson: Record<string, unknown>;
+  }): Promise<StoredConnectionRow> {
+    await this.ensureTable();
+    const userKey = params.userEntityRef.toLowerCase();
+    const existing = await this.db<StoredConnectionRow>(TABLE_NAME)
+      .where({ user_entity_ref: userKey, provider: params.provider })
+      .first();
+    if (existing) {
+      const updated: StoredConnectionRow = {
+        ...existing,
+        config_json: JSON.stringify(params.configJson),
+        updated_at: new Date(),
+      };
+      await this.db(TABLE_NAME)
+        .where({ user_entity_ref: userKey, provider: params.provider })
+        .update({
+          config_json: updated.config_json,
+          updated_at: updated.updated_at,
+        });
+      return updated;
+    }
+    return this.upsert({
+      userEntityRef: userKey,
+      provider: params.provider,
+      token: '',
+      configJson: params.configJson,
+      status: 'NOT_CONFIGURED',
+    });
   }
 
   async updateStatus(params: {

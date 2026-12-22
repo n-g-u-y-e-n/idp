@@ -2,7 +2,10 @@ import {
   coreServices,
   createBackendPlugin,
 } from '@backstage/backend-plugin-api';
-import { AuditClient } from '@internal/audit-client';
+import {
+  AuditClient,
+  createGovernanceServiceAuditSink,
+} from '@internal/audit-client';
 import { CatalogClaimsStore } from './claimsStore';
 import { createUatK8sOpsRouter } from './router';
 
@@ -32,20 +35,14 @@ export const uatK8sOpsPlugin = createBackendPlugin({
       }) {
         const db = await database.getClient();
         const claimsStore = new CatalogClaimsStore(db);
-        const audit = new AuditClient({
-          write: event => {
-            logger.info('IDP UAT K8s Ops audit event', {
-              eventId: event.eventId,
-              timestampUtc: event.timestampUtc,
-              actor: event.actor,
-              action: event.action,
-              resourceType: event.resourceType,
-              resourceId: event.resourceId,
-              environment: event.environment,
-              result: event.result,
-            });
-          },
-        });
+        const audit = new AuditClient(
+          createGovernanceServiceAuditSink({
+            logger,
+            discovery,
+            auth,
+            logMessage: 'IDP UAT K8s Ops audit event',
+          }),
+        );
 
         const router = await createUatK8sOpsRouter({
           config,

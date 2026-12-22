@@ -18,6 +18,7 @@
     "@backstage/catalog-model": "^1.10.4",
     "@backstage/plugin-auth-backend-module-microsoft-provider": "^0.3.22",
     "@backstage/plugin-auth-node": "^0.8.0",
+    "@internal/shared-types": "0.1.0",
     "knex": "^3.1.0"
   },
   "devDependencies": {

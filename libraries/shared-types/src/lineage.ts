@@ -1,4 +1,8 @@
-export type ObservedProvenance = 'observed' | 'claimed' | 'governed';
+export type ObservedProvenance =
+  | 'observed'
+  | 'rule-matched'
+  | 'claimed'
+  | 'governed';
 
 export type EdgeConfidence = 'high' | 'medium' | 'low';
 
@@ -88,6 +92,15 @@ export const IDP_ANNOTATIONS = {
   DB_SCHEMA: 'idp.internal/db-schema',
   DB_PACKAGE: 'idp.internal/db-package',
   LAST_OBSERVED_AT: 'idp.internal/last-observed-at',
+  CONTRIBUTORS: 'idp.internal/contributors',
+  LEGACY_RAW_NAME: 'idp.internal/legacy-raw-name',
+  ORG_UNIT_TYPE: 'idp.internal/org-unit-type',
+  LEGACY_SECRET_FLAGGED: 'idp.internal/legacy-secret-flagged',
+  LATEST_PUSH_BY: 'idp.internal/latest-push-by',
+  LATEST_PUSH_AT: 'idp.internal/latest-push-at',
+  VERSION_TAG: 'idp.internal/version-tag',
+  CATALOG_BRANCH: 'idp.internal/catalog-branch',
+  ENDPOINT_URL: 'idp.internal/endpoint-url',
 } as const;
 
 export interface EvidenceItem {

@@ -282,6 +282,22 @@ function parseCookies(req: Request): Record<string, string> {
   return result;
 }
 
+export interface GovernanceCredentialUser {
+  userSlug: string;
+  userEntityRef: string;
+  email?: string;
+  displayName: string;
+  ownershipEntityRefs: string[];
+}
+
+export interface GovernanceAuthClient {
+  verifyCredentials(
+    username: string,
+    password: string,
+  ): Promise<GovernanceCredentialUser | undefined>;
+  findUser(username: string): Promise<GovernanceCredentialUser | undefined>;
+}
+
 export class SuperadminAuthProvider implements AuthProviderRouteHandlers {
   private readonly throttle = new LoginThrottle();
 
@@ -291,6 +307,7 @@ export class SuperadminAuthProvider implements AuthProviderRouteHandlers {
     private readonly isSecureCookie: boolean,
     private readonly getDb: () => Promise<Knex>,
     private readonly logger: LoggerLike,
+    private readonly governanceAuth?: GovernanceAuthClient,
   ) {}
 
   private async issueIdentity(input: {
@@ -344,6 +361,30 @@ export class SuperadminAuthProvider implements AuthProviderRouteHandlers {
       email: user.username.includes('@') ? user.username : undefined,
       displayName: user.username,
     });
+  }
+
+  private async issueGovernanceUser(user: GovernanceCredentialUser) {
+    const ownershipEntityRefs = Array.from(
+      new Set([user.userEntityRef, ...user.ownershipEntityRefs]),
+    );
+    const { token } = await this.resolverContext.issueToken({
+      claims: { sub: user.userEntityRef, ent: ownershipEntityRefs },
+    });
+    return {
+      profile: {
+        ...(user.email ? { email: user.email } : {}),
+        displayName: user.displayName,
+      },
+      backstageIdentity: {
+        token,
+        expiresInSeconds: 3600,
+        identity: {
+          type: 'user' as const,
+          userEntityRef: user.userEntityRef,
+          ownershipEntityRefs,
+        },
+      },
+    };
   }
 
   private cookieOptions() {
@@ -403,11 +444,24 @@ export class SuperadminAuthProvider implements AuthProviderRouteHandlers {
       sessionUsername = this.options.username;
       result = await this.issueStatic();
     } else if (this.options.enablePortalUsersDb) {
-      const user = await findPortalUser(await this.getDb(), username);
-      if (user && (await verifyPortalPassword(password, user.password))) {
-        source = 'portal_users';
-        sessionUsername = user.username;
-        result = await this.issuePortalUser(user);
+      if (this.governanceAuth) {
+        const govUser = await this.governanceAuth.verifyCredentials(
+          username,
+          password,
+        );
+        if (govUser) {
+          source = 'portal_users';
+          sessionUsername = govUser.userSlug;
+          result = await this.issueGovernanceUser(govUser);
+        }
+      }
+      if (!result) {
+        const user = await findPortalUser(await this.getDb(), username);
+        if (user && (await verifyPortalPassword(password, user.password))) {
+          source = 'portal_users';
+          sessionUsername = user.username;
+          result = await this.issuePortalUser(user);
+        }
       }
     }
 
@@ -458,6 +512,13 @@ export class SuperadminAuthProvider implements AuthProviderRouteHandlers {
     }
 
     if (session.source === 'portal_users' && this.options.enablePortalUsersDb) {
+      if (this.governanceAuth) {
+        const govUser = await this.governanceAuth.findUser(session.username);
+        if (govUser) {
+          res.status(200).json(await this.issueGovernanceUser(govUser));
+          return;
+        }
+      }
       const user = await findPortalUser(await this.getDb(), session.username);
       if (!user) {
         this.logger.warn('auth.refresh.rejected', { username: session.username });
@@ -491,8 +552,17 @@ export const authModuleSuperadmin = createBackendModule({
         config: coreServices.rootConfig,
         logger: coreServices.logger,
         database: coreServices.database,
+        discovery: coreServices.discovery,
+        auth: coreServices.auth,
       },
-      async init({ providers, config, logger, database }) {
+      async init({
+        providers,
+        config,
+        logger,
+        database,
+        discovery,
+        auth,
+      }) {
         const defaultGroups = [
           'group:default/idp-admins',
           'group:default/architecture',
@@ -519,6 +589,59 @@ export const authModuleSuperadmin = createBackendModule({
 
         let dbPromise: Promise<Knex> | undefined;
         const getDb = () => (dbPromise ??= database.getClient());
+
+        const governanceAuth: GovernanceAuthClient = {
+          async verifyCredentials(uname, pwd) {
+            try {
+              const baseUrl = await discovery.getBaseUrl('org-governance');
+              const own = await auth.getOwnServiceCredentials();
+              const { token } = await auth.getPluginRequestToken({
+                onBehalfOf: own,
+                targetPluginId: 'org-governance',
+              });
+              const res = await fetch(`${baseUrl}/internal/verify-credentials`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ username: uname, password: pwd }),
+              });
+              if (!res.ok) return undefined;
+              const body = (await res.json()) as {
+                authenticated?: boolean;
+                user?: GovernanceCredentialUser;
+              };
+              return body.authenticated ? body.user : undefined;
+            } catch {
+              return undefined;
+            }
+          },
+          async findUser(uname) {
+            try {
+              const baseUrl = await discovery.getBaseUrl('org-governance');
+              const own = await auth.getOwnServiceCredentials();
+              const { token } = await auth.getPluginRequestToken({
+                onBehalfOf: own,
+                targetPluginId: 'org-governance',
+              });
+              const res = await fetch(
+                `${baseUrl}/internal/users/${encodeURIComponent(uname)}`,
+                {
+                  headers: { Authorization: `Bearer ${token}` },
+                },
+              );
+              if (!res.ok) return undefined;
+              const body = (await res.json()) as {
+                found?: boolean;
+                user?: GovernanceCredentialUser;
+              };
+              return body.found ? body.user : undefined;
+            } catch {
+              return undefined;
+            }
+          },
+        };
 
         providers.registerProvider({
           providerId: 'superadmin',
@@ -570,6 +693,7 @@ export const authModuleSuperadmin = createBackendModule({
               isSecureCookie,
               getDb,
               logger,
+              governanceAuth,
             );
           },
         });

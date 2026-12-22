@@ -129,6 +129,7 @@ backend.add(
     },
   }),
 );
+backend.add(import('@internal/module-catalog-backend-module-org-governance'));
 backend.add(import('@internal/module-catalog-backend-module-uat-k8s-brownfield'));
 backend.add(
   import('@backstage/plugin-catalog-backend-module-scaffolder-entity-model'),
@@ -184,7 +185,8 @@ backend.add(
   }),
 );
 
-// Ops Integrations, UAT K8s/Argo CD Explorer & Per-User Connections
+// Org Governance Control Plane, Ops Integrations, UAT K8s/Argo CD Explorer & Per-User Connections
+backend.add(import('@internal/plugin-org-governance-backend'));
 backend.add(import('@internal/plugin-ops-integrations-backend'));
 backend.add(import('@internal/plugin-uat-k8s-ops-backend'));
 backend.add(import('@internal/plugin-user-connections-backend'));

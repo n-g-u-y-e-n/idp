@@ -232,3 +232,8 @@ opsIntegrations:
     instanceName: uat-redis
     environment: uat
 
+# Org Governance, Brownfield Inventory & RBAC Control Plane
+orgGovernance:
+  autoMigrateLegacyOnStartup: true
+
+

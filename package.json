@@ -20,6 +20,7 @@
     "lint": "backstage-cli repo lint --since origin/main",
     "lint:all": "backstage-cli repo lint",
     "prettier:check": "prettier --check .",
+    "migrate:legacy-portal": "yarn workspace @internal/plugin-org-governance-backend migrate",
     "new": "backstage-cli new"
   },
   "backstage": {

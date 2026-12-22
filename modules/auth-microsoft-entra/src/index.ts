@@ -16,14 +16,23 @@ import {
   SignInInfo,
   AuthResolverContext,
 } from '@backstage/plugin-auth-node';
+import type {
+  JitSignInRequest,
+  JitSignInResponse,
+} from '@internal/shared-types';
 
 export interface MicrosoftEntraResolverOptions {
   allowedDomains: string[];
   allowBootstrapWithoutCatalogUser: boolean;
   defaultBootstrapGroups: string[];
   /**
-   * Optional read-only lookup of an existing developer-portal role
-   * (public.portal_user_roles.role_name) for any of the given usernames.
+   * Just-In-Time (JIT) user provisioning & Entra OID linking against org-governance-backend.
+   */
+  jitSignIn?: (
+    input: JitSignInRequest,
+  ) => Promise<JitSignInResponse | undefined>;
+  /**
+   * Optional legacy fallback lookup of public.portal_user_roles.role_name.
    */
   lookupPortalRole?: (usernames: string[]) => Promise<string | undefined>;
   logger?: { info(msg: string): void; warn(msg: string): void };
@@ -117,6 +126,44 @@ export function createMicrosoftEntraSignInResolver(
     });
 
     const microsoftId = fullProfile?.id;
+    const displayName =
+      info.profile.displayName ?? fullProfile?.displayName ?? normalizedName;
+
+    if (options.jitSignIn) {
+      let jitResult: JitSignInResponse | undefined;
+      try {
+        jitResult = await options.jitSignIn({
+          email,
+          displayName,
+          entraOid: microsoftId,
+          requestedSlug: normalizedName,
+        });
+      } catch (error) {
+        options.logger?.warn(
+          `Entra JIT sign-in call failed, falling back to catalog lookup (${
+            error instanceof Error ? error.message : String(error)
+          })`,
+        );
+      }
+
+      if (jitResult) {
+        if (!jitResult.enabled) {
+          throw new Error(
+            `Entra SSO sign-in denied: user "${jitResult.userEntityRef}" is disabled`,
+          );
+        }
+        options.logger?.info(
+          `Entra JIT sign-in resolved ${jitResult.userEntityRef} (created=${jitResult.created}, roles=${jitResult.roles.join(',')})`,
+        );
+        return ctx.issueToken({
+          claims: {
+            sub: jitResult.userEntityRef,
+            ent: jitResult.ownershipEntityRefs,
+          },
+        });
+      }
+    }
+
     const strategies: Array<[string, Parameters<AuthResolverContext['signInWithCatalogUser']>[0]]> = [
       ['email', { filter: { kind: 'User', 'spec.profile.email': email } }],
     ];
@@ -194,8 +241,17 @@ export const authModuleMicrosoftEntra = createBackendModule({
         config: coreServices.rootConfig,
         logger: coreServices.logger,
         database: coreServices.database,
+        discovery: coreServices.discovery,
+        auth: coreServices.auth,
       },
-      async init({ providers, config, logger, database }) {
+      async init({
+        providers,
+        config,
+        logger,
+        database,
+        discovery,
+        auth,
+      }) {
         const allowedDomains =
           config.getOptionalStringArray('auth.entra.allowedDomains') ?? [];
         const allowBootstrapWithoutCatalogUser =
@@ -215,6 +271,29 @@ export const authModuleMicrosoftEntra = createBackendModule({
         let dbPromise: Promise<Knex> | undefined;
         const getDb = () => (dbPromise ??= database.getClient());
 
+        const callJitSignIn = async (
+          input: JitSignInRequest,
+        ): Promise<JitSignInResponse | undefined> => {
+          const baseUrl = await discovery.getBaseUrl('org-governance');
+          const own = await auth.getOwnServiceCredentials();
+          const { token } = await auth.getPluginRequestToken({
+            onBehalfOf: own,
+            targetPluginId: 'org-governance',
+          });
+          const res = await fetch(`${baseUrl}/internal/jit-signin`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify(input),
+          });
+          if (!res.ok) {
+            return undefined;
+          }
+          return (await res.json()) as JitSignInResponse;
+        };
+
         providers.registerProvider({
           providerId: 'microsoft',
           factory: createOAuthProviderFactory({
@@ -224,6 +303,7 @@ export const authModuleMicrosoftEntra = createBackendModule({
               allowBootstrapWithoutCatalogUser,
               defaultBootstrapGroups,
               logger,
+              jitSignIn: callJitSignIn,
               lookupPortalRole: async names =>
                 lookupPortalRoleInDb(await getDb(), names),
             }),

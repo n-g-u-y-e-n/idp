@@ -40,12 +40,43 @@ export const userConnectionsWritePermission = createPermission({
   attributes: { action: 'update' },
 });
 
-const providerIdSchema = z.enum(['gitlab', 'jira', 'argocd', 'jenkins']);
+const providerIdSchema = z.enum([
+  'gitlab',
+  'jira',
+  'argocd',
+  'jenkins',
+  'linearb',
+  'splunk',
+]);
 
 const upsertConnectionSchema = z.object({
   baseUrl: z.url().max(512).optional().or(z.literal('')),
   username: z.string().max(256).optional(),
   token: z.string().min(4).max(4096),
+  configJson: z.record(z.string(), z.unknown()).optional(),
+});
+
+const legacyImportBatchSchema = z.object({
+  items: z.array(
+    z.object({
+      userEntityRef: z.string().min(1).max(256),
+      provider: providerIdSchema,
+      baseUrl: z.string().max(512).optional(),
+      username: z.string().max(256).optional(),
+      token: z.string().max(4096).optional(),
+      configJson: z.record(z.string(), z.unknown()).optional(),
+      status: z
+        .enum([
+          'NOT_CONFIGURED',
+          'CONNECTED',
+          'EXPIRED',
+          'INVALID',
+          'UNAVAILABLE',
+        ])
+        .optional(),
+      lastError: z.string().max(512).optional(),
+    }),
+  ),
 });
 
 interface ProviderMetadata {
@@ -100,6 +131,24 @@ function getProviderCatalog(config: RootConfigService): ProviderMetadata[] {
         config.getOptionalString('jenkins.baseUrl') ?? 'https://jenkins.example.com',
       requiresUsername: true,
     },
+    {
+      provider: 'linearb',
+      label: 'LinearB',
+      description: 'Team DORA delivery metrics and cycle-time analytics.',
+      defaultBaseUrl:
+        config.getOptionalString('opsIntegrations.linearB.url') ??
+        'https://public-api.linearb.io',
+      requiresUsername: false,
+    },
+    {
+      provider: 'splunk',
+      label: 'Splunk',
+      description: 'Non-production application log search and correlation.',
+      defaultBaseUrl:
+        config.getOptionalString('opsIntegrations.logs.splunkUrl') ??
+        'https://splunk-uat.example.com',
+      requiresUsername: false,
+    },
   ];
 }
 
@@ -138,6 +187,12 @@ async function testUpstreamConnection(
       }
     } else if (params.provider === 'argocd') {
       url = `${base}/api/v1/session/userinfo`;
+      headers.Authorization = `Bearer ${params.token}`;
+    } else if (params.provider === 'linearb') {
+      url = `${base}/api/v1/health`;
+      headers['x-api-key'] = params.token;
+    } else if (params.provider === 'splunk') {
+      url = `${base}/services/authentication/current-context?output_mode=json`;
       headers.Authorization = `Bearer ${params.token}`;
     } else {
       url = `${base}/me/api/json`;
@@ -258,13 +313,22 @@ function toSummary(
       baseUrl: meta.defaultBaseUrl,
     };
   }
+  let parsedConfig: Record<string, unknown> | undefined;
+  if (row.config_json) {
+    try {
+      parsedConfig = JSON.parse(row.config_json) as Record<string, unknown>;
+    } catch {
+      parsedConfig = undefined;
+    }
+  }
   return {
     ...meta,
-    configured: true,
+    configured: row.status !== 'NOT_CONFIGURED',
     status: row.status,
     baseUrl: row.base_url || meta.defaultBaseUrl,
     username: row.username ?? undefined,
     maskedToken: row.token_hint,
+    configJson: parsedConfig,
     lastError: row.last_error ?? undefined,
     lastVerifiedAt: toIso(row.last_verified_at),
     updatedAt: toIso(row.updated_at),
@@ -352,6 +416,7 @@ export async function createUserConnectionsRouter(
       baseUrl,
       username: bodyParsed.data.username,
       token: bodyParsed.data.token,
+      configJson: bodyParsed.data.configJson,
       status: 'CONNECTED',
       lastError: null,
     });
@@ -461,6 +526,58 @@ export async function createUserConnectionsRouter(
     }
 
     res.json(stats);
+  });
+
+  // Service-to-service endpoint used by org-governance-backend migrate:legacy-portal
+  router.post('/internal/import-legacy', async (req, res) => {
+    const credentials = await httpAuth.credentials(req);
+    if (!auth.isPrincipal(credentials, 'service')) {
+      throw new NotAllowedError(
+        'Only authenticated backend services may call /internal/import-legacy',
+      );
+    }
+    const parsed = legacyImportBatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new InputError(
+        `Invalid legacy import batch: ${parsed.error.message}`,
+      );
+    }
+    let importedCount = 0;
+    for (const item of parsed.data.items) {
+      if (item.token) {
+        await store.upsert({
+          userEntityRef: item.userEntityRef,
+          provider: item.provider,
+          baseUrl: item.baseUrl,
+          username: item.username,
+          token: item.token,
+          configJson: item.configJson,
+          status: item.status ?? 'CONNECTED',
+          lastError: item.lastError ?? null,
+        });
+      } else if (item.status === 'EXPIRED') {
+        await store.upsert({
+          userEntityRef: item.userEntityRef,
+          provider: item.provider,
+          baseUrl: item.baseUrl,
+          username: item.username,
+          token: '',
+          configJson: item.configJson,
+          status: 'EXPIRED',
+          lastError:
+            item.lastError ??
+            'Legacy encrypted token requires one-time refresh',
+        });
+      } else if (item.configJson) {
+        await store.upsertConfigOnly({
+          userEntityRef: item.userEntityRef,
+          provider: item.provider,
+          configJson: item.configJson,
+        });
+      }
+      importedCount += 1;
+    }
+    res.json({ importedCount });
   });
 
   return router;

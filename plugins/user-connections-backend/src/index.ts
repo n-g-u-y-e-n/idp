@@ -2,7 +2,10 @@ import {
   coreServices,
   createBackendPlugin,
 } from '@backstage/backend-plugin-api';
-import { AuditClient } from '@internal/audit-client';
+import {
+  AuditClient,
+  createGovernanceServiceAuditSink,
+} from '@internal/audit-client';
 import { createUserConnectionsRouter } from './router';
 import { TokenCipher, UserConnectionsStore } from './store';
 
@@ -18,6 +21,7 @@ export const userConnectionsPlugin = createBackendPlugin({
         httpAuth: coreServices.httpAuth,
         auth: coreServices.auth,
         permissions: coreServices.permissions,
+        discovery: coreServices.discovery,
       },
       async init({
         httpRouter,
@@ -27,6 +31,7 @@ export const userConnectionsPlugin = createBackendPlugin({
         httpAuth,
         auth,
         permissions,
+        discovery,
       }) {
         const db = await database.getClient();
         const encryptionKey =
@@ -38,20 +43,14 @@ export const userConnectionsPlugin = createBackendPlugin({
 
         const cipher = new TokenCipher(encryptionKey);
         const store = new UserConnectionsStore(db, cipher);
-        const audit = new AuditClient({
-          write: event => {
-            logger.info('IDP User Connections audit event', {
-              eventId: event.eventId,
-              timestampUtc: event.timestampUtc,
-              actor: event.actor,
-              action: event.action,
-              resourceType: event.resourceType,
-              resourceId: event.resourceId,
-              environment: event.environment,
-              result: event.result,
-            });
-          },
-        });
+        const audit = new AuditClient(
+          createGovernanceServiceAuditSink({
+            logger,
+            discovery,
+            auth,
+            logMessage: 'IDP User Connections audit event',
+          }),
+        );
 
         const router = await createUserConnectionsRouter({
           config,

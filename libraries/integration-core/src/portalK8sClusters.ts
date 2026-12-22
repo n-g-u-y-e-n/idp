@@ -1,5 +1,6 @@
 import type { Knex } from 'knex';
 import { parse as parseYaml } from 'yaml';
+import type { DecryptedGovernedK8sCluster } from '@internal/shared-types';
 import type { NonProdK8sClusterConfig } from './k8sClient';
 import { isProdIdentifier } from './nonProdGuard';
 
@@ -42,7 +43,7 @@ export interface PortalK8sCluster {
   defaultNamespace?: string;
   environment?: 'dev' | 'sit' | 'uat' | 'prod';
   meshNamespaces?: string[];
-  source: 'portal-db' | 'config';
+  source: 'portal-db' | 'governed-db' | 'config';
 }
 
 interface ParsedKubeconfig {
@@ -388,6 +389,110 @@ export async function loadPortalK8sClustersFromDb(
     );
     return [];
   }
+}
+
+export function parseGovernedK8sCluster(
+  cluster: DecryptedGovernedK8sCluster,
+  logger?: PortalK8sLogger,
+): PortalK8sCluster | undefined {
+  const defaultCtx =
+    cluster.contexts?.find(c => c.enabled && c.isDefault) ??
+    cluster.contexts?.find(c => c.enabled);
+  const parsed = parsePortalK8sClusterRow(
+    {
+      cluster_key: cluster.clusterKey,
+      display_name: cluster.displayName,
+      api_server: cluster.apiServer,
+      auth_type: cluster.authType,
+      default_namespace: cluster.defaultNamespace,
+      skip_tls_verify: cluster.skipTlsVerify,
+      ca_cert: cluster.caCert,
+      token: cluster.token,
+      client_cert: cluster.clientCert,
+      client_key: cluster.clientKey,
+      kubeconfig: cluster.kubeconfig,
+      mesh_namespaces: cluster.meshNamespaces,
+      metadata: cluster.metadata,
+      context_name: defaultCtx?.contextName ?? null,
+      namespace: defaultCtx?.namespace ?? null,
+      kube_user: defaultCtx?.kubeUser ?? null,
+      is_default: defaultCtx?.isDefault ?? null,
+    },
+    logger,
+  );
+  if (!parsed) {
+    return undefined;
+  }
+  return {
+    ...parsed,
+    source: 'governed-db',
+  };
+}
+
+export interface GovernedClusterServiceDeps {
+  discovery?: { getBaseUrl(pluginId: string): Promise<string> };
+  auth?: {
+    getOwnServiceCredentials(): Promise<unknown>;
+    getPluginRequestToken(options: {
+      onBehalfOf: any;
+      targetPluginId: string;
+    }): Promise<{ token: string }>;
+  };
+  db?: Knex;
+  logger?: PortalK8sLogger;
+}
+
+export async function loadGovernedK8sClustersFromService(
+  deps: Pick<GovernedClusterServiceDeps, 'discovery' | 'auth' | 'logger'>,
+): Promise<PortalK8sCluster[]> {
+  if (!deps.discovery || !deps.auth) {
+    return [];
+  }
+  try {
+    const baseUrl = await deps.discovery.getBaseUrl('org-governance');
+    const ownCredentials = await deps.auth.getOwnServiceCredentials();
+    const { token } = await deps.auth.getPluginRequestToken({
+      onBehalfOf: ownCredentials,
+      targetPluginId: 'org-governance',
+    });
+    const res = await fetch(`${baseUrl}/internal/k8s-clusters`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      return [];
+    }
+    const body = (await res.json()) as {
+      items?: DecryptedGovernedK8sCluster[];
+    };
+    const items = Array.isArray(body.items) ? body.items : [];
+    const parsed: PortalK8sCluster[] = [];
+    for (const item of items) {
+      if (!item.enabled) continue;
+      const mapped = parseGovernedK8sCluster(item, deps.logger);
+      if (mapped) {
+        parsed.push(mapped);
+      }
+    }
+    return parsed;
+  } catch (err) {
+    deps.logger?.debug?.(
+      `Governed K8s cluster fetch skipped: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return [];
+  }
+}
+
+export async function resolvePortalOrGovernedK8sClusters(
+  deps: GovernedClusterServiceDeps,
+): Promise<PortalK8sCluster[]> {
+  const governed = await loadGovernedK8sClustersFromService(deps);
+  if (governed.length > 0) {
+    return governed;
+  }
+  if (deps.db) {
+    return loadPortalK8sClustersFromDb(deps.db, deps.logger);
+  }
+  return [];
 }
 
 export function mergeNonProdClusters(

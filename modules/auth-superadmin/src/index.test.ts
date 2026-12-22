@@ -244,4 +244,63 @@ describe('SuperadminAuthProvider', () => {
     );
     expect(res.status).toHaveBeenCalledWith(401);
   });
+
+  it('authenticates and refreshes via governanceAuth before legacy public.portal_users fallback', async () => {
+    const govClient = {
+      verifyCredentials: jest.fn(async (u: string, p: string) =>
+        u === 'alice' && p === 'gov-pw'
+          ? {
+              userSlug: 'alice',
+              userEntityRef: 'user:default/alice',
+              email: 'alice@example.com',
+              displayName: 'Alice',
+              ownershipEntityRefs: [
+                'user:default/alice',
+                'group:default/accounts-squad',
+                'group:default/it-division',
+              ],
+            }
+          : undefined,
+      ),
+      findUser: jest.fn(async (u: string) =>
+        u === 'alice'
+          ? {
+              userSlug: 'alice',
+              userEntityRef: 'user:default/alice',
+              email: 'alice@example.com',
+              displayName: 'Alice',
+              ownershipEntityRefs: [
+                'user:default/alice',
+                'group:default/accounts-squad',
+                'group:default/it-division',
+              ],
+            }
+          : undefined,
+      ),
+    };
+    const provider = new SuperadminAuthProvider(
+      baseOpts,
+      resolverContext as any,
+      true,
+      async () => fakeDb(undefined) as any,
+      logger,
+      govClient,
+    );
+    const res = mkRes();
+    await provider.frameHandler(login('alice', 'gov-pw'), res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const body = res.json.mock.calls[res.json.mock.calls.length - 1][0];
+    expect(body.backstageIdentity.identity.ownershipEntityRefs).toContain(
+      'group:default/accounts-squad',
+    );
+
+    const cookie = res.cookie.mock.calls[res.cookie.mock.calls.length - 1][1];
+    const refreshRes = mkRes();
+    await provider.refresh(
+      { headers: { cookie: `idp_superadmin_session=${cookie}` } } as any,
+      refreshRes,
+    );
+    expect(refreshRes.status).toHaveBeenCalledWith(200);
+    expect(govClient.findUser).toHaveBeenCalledWith('alice');
+  });
 });
