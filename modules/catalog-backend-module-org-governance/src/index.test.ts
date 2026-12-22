@@ -6,6 +6,7 @@ import {
   buildBrownfieldInventoryEntities,
   buildOrgCatalogEntities,
   globMatchesPath,
+  isEntityContributorRule,
   synthesizeApiDefinition,
 } from './index';
 
@@ -320,5 +321,42 @@ describe('catalogModuleOrgGovernance (Phase 1 Gate)', () => {
     expect(
       resTier4.metadata.annotations?.[IDP_ANNOTATIONS.RECONCILIATION_STATUS],
     ).toBe('unmatched');
+  });
+
+  it('evaluates isEntityContributorRule against annotations, spec.contributors, and catalog search queries', () => {
+    const entity: Entity = {
+      apiVersion: 'backstage.io/v1alpha1',
+      kind: 'Component',
+      metadata: {
+        name: 'casa-ledger-svc',
+        annotations: {
+          [IDP_ANNOTATIONS.CONTRIBUTORS]:
+            'user:default/bob,group:default/security-team',
+        },
+      },
+      spec: {
+        owner: 'group:default/accounts-casa-td',
+        contributors: ['user:default/bob', 'group:default/security-team'],
+      },
+    };
+
+    expect(
+      isEntityContributorRule.apply(entity, {
+        claims: ['user:default/Bob', 'group:default/payments-squad'],
+      }),
+    ).toBe(true);
+    expect(
+      isEntityContributorRule.apply(entity, {
+        claims: ['user:default/stranger'],
+      }),
+    ).toBe(false);
+    expect(
+      isEntityContributorRule.toQuery({
+        claims: ['user:default/Bob'],
+      }),
+    ).toEqual({
+      key: 'spec.contributors',
+      values: ['user:default/bob'],
+    });
   });
 });

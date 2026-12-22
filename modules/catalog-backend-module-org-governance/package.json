@@ -19,8 +19,11 @@
     "@backstage/catalog-model": "^1.10.4",
     "@backstage/plugin-catalog-node": "^4.0.0",
     "@backstage/plugin-events-node": "^0.5.0",
+    "@backstage/plugin-permission-common": "^0.9.14",
+    "@backstage/plugin-permission-node": "^0.11.7",
     "@internal/shared-types": "0.1.0",
-    "yaml": "^2.2.1"
+    "yaml": "^2.2.1",
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@backstage/cli": "^0.37.0"

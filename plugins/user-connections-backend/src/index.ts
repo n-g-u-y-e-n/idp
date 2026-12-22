@@ -6,7 +6,11 @@ import {
   AuditClient,
   createGovernanceServiceAuditSink,
 } from '@internal/audit-client';
-import { createUserConnectionsRouter } from './router';
+import {
+  createUserConnectionsRouter,
+  userConnectionsReadPermission,
+  userConnectionsWritePermission,
+} from './router';
 import { TokenCipher, UserConnectionsStore } from './store';
 
 export const userConnectionsPlugin = createBackendPlugin({
@@ -21,6 +25,7 @@ export const userConnectionsPlugin = createBackendPlugin({
         httpAuth: coreServices.httpAuth,
         auth: coreServices.auth,
         permissions: coreServices.permissions,
+        permissionsRegistry: coreServices.permissionsRegistry,
         discovery: coreServices.discovery,
       },
       async init({
@@ -31,8 +36,13 @@ export const userConnectionsPlugin = createBackendPlugin({
         httpAuth,
         auth,
         permissions,
+        permissionsRegistry,
         discovery,
       }) {
+        permissionsRegistry.addPermissions([
+          userConnectionsReadPermission,
+          userConnectionsWritePermission,
+        ]);
         const db = await database.getClient();
         const encryptionKey =
           config.getOptionalString('userConnections.encryptionKey') ??

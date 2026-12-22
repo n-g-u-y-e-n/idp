@@ -11,6 +11,7 @@ import {
   fetchExistingUatClaims,
   forwardLegacyUserConnections,
   ORG_GOVERNANCE_CATALOG_DELTA_TOPIC,
+  ORG_GOVERNANCE_RBAC_UPDATED_TOPIC,
   ORG_GOVERNANCE_PERMISSIONS,
   orgGovernanceAuditReadPermission,
   orgGovernanceMigrationExecutePermission,
@@ -34,6 +35,7 @@ export const orgGovernancePlugin = createBackendPlugin({
         httpAuth: coreServices.httpAuth,
         auth: coreServices.auth,
         permissions: coreServices.permissions,
+        permissionsRegistry: coreServices.permissionsRegistry,
         discovery: coreServices.discovery,
         events: eventsServiceRef,
       },
@@ -45,9 +47,11 @@ export const orgGovernancePlugin = createBackendPlugin({
         httpAuth,
         auth,
         permissions,
+        permissionsRegistry,
         discovery,
         events,
       }) {
+        permissionsRegistry.addPermissions(ORG_GOVERNANCE_PERMISSIONS);
         const db = await database.getClient();
         const secret =
           config.getOptionalString('orgGovernance.encryptionKey') ??
@@ -159,6 +163,7 @@ export * from './legacyMigration';
 export {
   createOrgGovernanceRouter,
   ORG_GOVERNANCE_CATALOG_DELTA_TOPIC,
+  ORG_GOVERNANCE_RBAC_UPDATED_TOPIC,
   ORG_GOVERNANCE_PERMISSIONS,
   orgGovernanceReadPermission,
   orgGovernanceOrgWritePermission,

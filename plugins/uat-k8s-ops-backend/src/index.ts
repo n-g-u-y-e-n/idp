@@ -7,7 +7,11 @@ import {
   createGovernanceServiceAuditSink,
 } from '@internal/audit-client';
 import { CatalogClaimsStore } from './claimsStore';
-import { createUatK8sOpsRouter } from './router';
+import {
+  createUatK8sOpsRouter,
+  uatK8sClaimPermission,
+  uatK8sReadPermission,
+} from './router';
 
 export const uatK8sOpsPlugin = createBackendPlugin({
   pluginId: 'uat-k8s-ops',
@@ -21,6 +25,7 @@ export const uatK8sOpsPlugin = createBackendPlugin({
         httpAuth: coreServices.httpAuth,
         auth: coreServices.auth,
         permissions: coreServices.permissions,
+        permissionsRegistry: coreServices.permissionsRegistry,
         discovery: coreServices.discovery,
       },
       async init({
@@ -31,8 +36,13 @@ export const uatK8sOpsPlugin = createBackendPlugin({
         httpAuth,
         auth,
         permissions,
+        permissionsRegistry,
         discovery,
       }) {
+        permissionsRegistry.addPermissions([
+          uatK8sReadPermission,
+          uatK8sClaimPermission,
+        ]);
         const db = await database.getClient();
         const claimsStore = new CatalogClaimsStore(db);
         const audit = new AuditClient(

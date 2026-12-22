@@ -18,7 +18,10 @@ import {
   createPermission,
 } from '@backstage/plugin-permission-common';
 import { AuditClient } from '@internal/audit-client';
-import { sanitizeEntityName } from '@internal/shared-types';
+import {
+  DiscoveredPermissionDescriptor,
+  sanitizeEntityName,
+} from '@internal/shared-types';
 import {
   LegacyPortalMigrator,
   LegacyUserConnectionImportItem,
@@ -27,6 +30,7 @@ import { OrgGovernanceStore, WorkloadClaimDto } from './store';
 
 export const ORG_GOVERNANCE_CATALOG_DELTA_TOPIC =
   'org-governance.catalog-delta';
+export const ORG_GOVERNANCE_RBAC_UPDATED_TOPIC = 'org-governance.rbac-updated';
 
 export const orgGovernanceReadPermission = createPermission({
   name: 'org.governance.read',
@@ -176,6 +180,296 @@ const internalAuditSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
+const upsertRoleSchema = z.object({
+  roleSlug: z.string().min(1).max(128).optional(),
+  title: z.string().min(1).max(256),
+  description: z.string().max(2000).nullable().optional(),
+});
+
+const upsertRoleSubjectSchema = z.object({
+  subjectRef: z.string().min(3).max(256),
+});
+
+const setRolePoliciesSchema = z.object({
+  policies: z.array(
+    z.object({
+      permissionName: z.string().min(1).max(256),
+      effect: z.enum(['allow', 'conditional_owner', 'deny']),
+    }),
+  ),
+});
+
+const singleRolePolicySchema = z.object({
+  permissionName: z.string().min(1).max(256),
+  effect: z.enum(['allow', 'conditional_owner', 'deny']),
+});
+
+const BASELINE_PERMISSIONS: readonly DiscoveredPermissionDescriptor[] = [
+  {
+    name: 'catalog.entity.read',
+    pluginId: 'catalog',
+    action: 'read',
+    resourceType: 'catalog-entity',
+    supportsConditionalOwner: true,
+    description: 'Read entities in the Software Catalog and API Hub',
+  },
+  {
+    name: 'catalog.entity.create',
+    pluginId: 'catalog',
+    action: 'create',
+    supportsConditionalOwner: false,
+    description: 'Register new entities in the Software Catalog',
+  },
+  {
+    name: 'catalog.entity.refresh',
+    pluginId: 'catalog',
+    action: 'update',
+    resourceType: 'catalog-entity',
+    supportsConditionalOwner: true,
+    description: 'Trigger catalog entity refresh',
+  },
+  {
+    name: 'catalog.entity.delete',
+    pluginId: 'catalog',
+    action: 'delete',
+    resourceType: 'catalog-entity',
+    supportsConditionalOwner: true,
+    description: 'Unregister or delete catalog entities',
+  },
+  {
+    name: 'catalog.location.read',
+    pluginId: 'catalog',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Read registered catalog locations',
+  },
+  {
+    name: 'catalog.location.create',
+    pluginId: 'catalog',
+    action: 'create',
+    supportsConditionalOwner: false,
+    description: 'Register new repository catalog locations',
+  },
+  {
+    name: 'catalog.location.delete',
+    pluginId: 'catalog',
+    action: 'delete',
+    supportsConditionalOwner: false,
+    description: 'Remove registered catalog locations',
+  },
+  {
+    name: 'scaffolder.template.parameter.read',
+    pluginId: 'scaffolder',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Read software template parameters',
+  },
+  {
+    name: 'scaffolder.template.step.read',
+    pluginId: 'scaffolder',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Read software template steps',
+  },
+  {
+    name: 'scaffolder.task.read',
+    pluginId: 'scaffolder',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Read scaffolder task runs and logs',
+  },
+  {
+    name: 'scaffolder.task.create',
+    pluginId: 'scaffolder',
+    action: 'create',
+    supportsConditionalOwner: false,
+    description: 'Execute Golden Path software templates',
+  },
+  {
+    name: 'scaffolder.task.cancel',
+    pluginId: 'scaffolder',
+    action: 'update',
+    supportsConditionalOwner: false,
+    description: 'Cancel running scaffolder tasks',
+  },
+  {
+    name: 'scaffolder.action.execute',
+    pluginId: 'scaffolder',
+    action: 'create',
+    supportsConditionalOwner: false,
+    description: 'Execute template scaffolder actions',
+  },
+  {
+    name: 'kubernetes.clusters.read',
+    pluginId: 'kubernetes',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'List configured non-prod Kubernetes clusters',
+  },
+  {
+    name: 'kubernetes.resources.read',
+    pluginId: 'kubernetes',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Inspect non-prod Kubernetes workload resources',
+  },
+  {
+    name: 'kubernetes.proxy',
+    pluginId: 'kubernetes',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Proxy read-only requests to non-prod Kubernetes API',
+  },
+  {
+    name: 'argocd.view.read',
+    pluginId: 'argocd',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'View Argo CD GitOps application sync status',
+  },
+  {
+    name: 'jenkins.read',
+    pluginId: 'jenkins',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'View Jenkins CI job builds and logs',
+  },
+  {
+    name: 'jenkins.execute',
+    pluginId: 'jenkins',
+    action: 'update',
+    resourceType: 'catalog-entity',
+    supportsConditionalOwner: true,
+    description: 'Trigger or rebuild Jenkins CI pipelines',
+  },
+  {
+    name: 'vault.read',
+    pluginId: 'vault',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'View HashiCorp Vault KV v2 secret paths (metadata only)',
+  },
+  {
+    name: 'explore.tools.read',
+    pluginId: 'explore',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Browse the platform developer tools directory',
+  },
+  {
+    name: 'ops.integrations.read',
+    pluginId: 'ops-integrations',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'View DefectDojo findings, Jira issues, and DORA metrics',
+  },
+  {
+    name: 'ops.logs.read',
+    pluginId: 'ops-integrations',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Search non-production application logs (Loki/Kibana/Splunk)',
+  },
+  {
+    name: 'ops.redis.read',
+    pluginId: 'ops-integrations',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'View non-production Redis instance health metrics',
+  },
+  {
+    name: 'uat.k8s.read',
+    pluginId: 'uat-k8s-ops',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Explore UAT Kubernetes clusters, workloads, and Istio routes',
+  },
+  {
+    name: 'uat.k8s.claim',
+    pluginId: 'uat-k8s-ops',
+    action: 'update',
+    supportsConditionalOwner: false,
+    description: 'Claim brownfield UAT workloads for squad ownership',
+  },
+  {
+    name: 'user.connections.read',
+    pluginId: 'user-connections',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Read personal upstream integration connection status',
+  },
+  {
+    name: 'user.connections.write',
+    pluginId: 'user-connections',
+    action: 'update',
+    supportsConditionalOwner: false,
+    description: 'Manage personal upstream integration tokens (AES-256-GCM)',
+  },
+  {
+    name: 'org.governance.read',
+    pluginId: 'org-governance',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Read organization tree, squads, domains, systems, and rules',
+  },
+  {
+    name: 'org.governance.org.write',
+    pluginId: 'org-governance',
+    action: 'update',
+    supportsConditionalOwner: false,
+    description: 'Manage divisions, departments, squads, users, and memberships',
+  },
+  {
+    name: 'org.governance.ownership.write',
+    pluginId: 'org-governance',
+    action: 'update',
+    supportsConditionalOwner: false,
+    description: 'Manage ownership mapping rules, claims, and contributors',
+  },
+  {
+    name: 'org.governance.rbac.read',
+    pluginId: 'org-governance',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'View RBAC roles, subject assignments, and permission matrix',
+  },
+  {
+    name: 'org.governance.rbac.write',
+    pluginId: 'org-governance',
+    action: 'update',
+    supportsConditionalOwner: false,
+    description: 'Create/edit RBAC roles, subject bindings, and permission policies',
+  },
+  {
+    name: 'org.governance.audit.read',
+    pluginId: 'org-governance',
+    action: 'read',
+    supportsConditionalOwner: false,
+    description: 'Query platform governance and operational audit logs',
+  },
+  {
+    name: 'org.governance.migration.execute',
+    pluginId: 'org-governance',
+    action: 'create',
+    supportsConditionalOwner: false,
+    description: 'Trigger idempotent legacy portal database migration',
+  },
+];
+
+const DISCOVERABLE_PLUGIN_IDS = [
+  'catalog',
+  'scaffolder',
+  'kubernetes',
+  'argocd',
+  'jenkins',
+  'vault',
+  'explore',
+  'ops-integrations',
+  'uat-k8s-ops',
+  'user-connections',
+  'org-governance',
+] as const;
+
 export interface OrgGovernanceRouterOptions {
   store: OrgGovernanceStore;
   sourceDb: Knex;
@@ -320,6 +614,83 @@ export async function createOrgGovernanceRouter(
     }
   }
 
+  async function notifyRbacUpdated(reason: string, roleSlug?: string) {
+    if (!events) return;
+    try {
+      await events.publish({
+        topic: ORG_GOVERNANCE_RBAC_UPDATED_TOPIC,
+        eventPayload: {
+          reason,
+          roleSlug,
+          occurredAt: new Date().toISOString(),
+        },
+      });
+    } catch (err) {
+      logger.debug?.(
+        `RBAC update event publish skipped: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  async function discoverRegisteredPermissions(): Promise<
+    DiscoveredPermissionDescriptor[]
+  > {
+    const byName = new Map<string, DiscoveredPermissionDescriptor>();
+    for (const base of BASELINE_PERMISSIONS) {
+      byName.set(base.name, base);
+    }
+    try {
+      const own = await auth.getOwnServiceCredentials();
+      await Promise.all(
+        DISCOVERABLE_PLUGIN_IDS.map(async pluginId => {
+          try {
+            const baseUrl = await discovery.getBaseUrl(pluginId);
+            const { token } = await auth.getPluginRequestToken({
+              onBehalfOf: own,
+              targetPluginId: pluginId,
+            });
+            const res = await fetch(
+              `${baseUrl}/.well-known/backstage/permissions/metadata`,
+              {
+                headers: { Authorization: `Bearer ${token}` },
+              },
+            );
+            if (!res.ok) return;
+            const meta = (await res.json()) as {
+              permissions?: Array<{
+                name: string;
+                type?: string;
+                resourceType?: string;
+                attributes?: { action?: 'create' | 'read' | 'update' | 'delete' };
+              }>;
+            };
+            for (const p of meta.permissions ?? []) {
+              const existing = byName.get(p.name);
+              const resourceType = p.resourceType ?? existing?.resourceType;
+              byName.set(p.name, {
+                name: p.name,
+                pluginId,
+                action: p.attributes?.action ?? existing?.action,
+                resourceType,
+                supportsConditionalOwner: resourceType === 'catalog-entity',
+                description: existing?.description,
+              });
+            }
+          } catch {
+            // Optional plugin may be disabled or not running
+          }
+        }),
+      );
+    } catch {
+      // Service auth unavailable in isolated tests; baseline catalog returned
+    }
+    return Array.from(byName.values()).sort((a, b) =>
+      a.pluginId === b.pluginId
+        ? a.name.localeCompare(b.name)
+        : a.pluginId.localeCompare(b.pluginId),
+    );
+  }
+
   router.get('/health', (_req, res) => {
     res.json({ status: 'ok', schema: 'org-governance' });
   });
@@ -411,6 +782,16 @@ export async function createOrgGovernanceRouter(
     }
     const saved = await store.insertAuditEvent(parsed.data);
     res.status(201).json(saved);
+  });
+
+  router.get('/internal/rbac-snapshot', async (req, res) => {
+    await requireService(req);
+    const [roles, subjects, policies] = await Promise.all([
+      store.listRoles(),
+      store.listRoleSubjects(),
+      store.listRolePolicies(),
+    ]);
+    res.json({ roles, subjects, policies });
   });
 
   // --- Summary & Org Hierarchy Endpoints ---
@@ -772,6 +1153,208 @@ export async function createOrgGovernanceRouter(
   });
 
   // --- Migration Status & Trigger ---
+
+  // --- RBAC Management & Permission Matrix Endpoints ---
+
+  router.get('/rbac/permissions', async (req, res) => {
+    await requirePerm(req, orgGovernanceRbacReadPermission, true);
+    const items = await discoverRegisteredPermissions();
+    res.json({ items });
+  });
+
+  router.get('/rbac/matrix', async (req, res) => {
+    await requirePerm(req, orgGovernanceRbacReadPermission, true);
+    const [roles, subjects, policies, permissionsList] = await Promise.all([
+      store.listRoles(),
+      store.listRoleSubjects(),
+      store.listRolePolicies(),
+      discoverRegisteredPermissions(),
+    ]);
+    res.json({
+      roles,
+      subjects,
+      policies,
+      permissions: permissionsList,
+    });
+  });
+
+  router.get('/rbac/roles', async (req, res) => {
+    await requirePerm(req, orgGovernanceRbacReadPermission, true);
+    res.json({ items: await store.listRoles() });
+  });
+
+  router.post('/rbac/roles', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceRbacWritePermission);
+    const parsed = upsertRoleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new InputError(`Invalid role payload: ${parsed.error.message}`);
+    }
+    const roleSlug = sanitizeEntityName(
+      parsed.data.roleSlug || parsed.data.title,
+    );
+    const saved = await store.upsertRole({
+      roleSlug,
+      title: parsed.data.title,
+      description: parsed.data.description ?? null,
+      isSystem: false,
+    });
+    await notifyRbacUpdated('role-created', saved.roleSlug);
+    await notifyCatalogDelta('role-created', `group:default/role-${saved.roleSlug}`);
+    await audit.emit({
+      actor,
+      action: 'rbac.role.create',
+      resourceType: 'rbac-role',
+      resourceId: saved.roleSlug,
+      environment: 'uat',
+      result: 'SUCCESS',
+      metadata: { title: saved.title },
+    });
+    res.status(201).json(saved);
+  });
+
+  router.put('/rbac/roles/:roleSlug', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceRbacWritePermission);
+    const parsed = upsertRoleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new InputError(`Invalid role payload: ${parsed.error.message}`);
+    }
+    const saved = await store.upsertRole({
+      roleSlug: req.params.roleSlug,
+      title: parsed.data.title,
+      description: parsed.data.description,
+    });
+    await notifyRbacUpdated('role-updated', saved.roleSlug);
+    await notifyCatalogDelta('role-updated', `group:default/role-${saved.roleSlug}`);
+    await audit.emit({
+      actor,
+      action: 'rbac.role.update',
+      resourceType: 'rbac-role',
+      resourceId: saved.roleSlug,
+      environment: 'uat',
+      result: 'SUCCESS',
+    });
+    res.json(saved);
+  });
+
+  router.delete('/rbac/roles/:roleSlug', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceRbacWritePermission);
+    const roleSlug = sanitizeEntityName(req.params.roleSlug);
+    try {
+      await store.deleteRole(roleSlug);
+    } catch (err) {
+      throw new InputError(err instanceof Error ? err.message : String(err));
+    }
+    await notifyRbacUpdated('role-deleted', roleSlug);
+    await notifyCatalogDelta('role-deleted', `group:default/role-${roleSlug}`);
+    await audit.emit({
+      actor,
+      action: 'rbac.role.delete',
+      resourceType: 'rbac-role',
+      resourceId: roleSlug,
+      environment: 'uat',
+      result: 'SUCCESS',
+    });
+    res.json({ deleted: true, roleSlug });
+  });
+
+  router.put('/rbac/roles/:roleSlug/subjects', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceRbacWritePermission);
+    const parsed = upsertRoleSubjectSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new InputError(`Invalid subject binding: ${parsed.error.message}`);
+    }
+    const saved = await store.upsertRoleSubject(
+      req.params.roleSlug,
+      parsed.data.subjectRef,
+    );
+    await notifyRbacUpdated('role-subject-added', saved.roleSlug);
+    await notifyCatalogDelta('role-subject-added', saved.subjectRef);
+    await audit.emit({
+      actor,
+      action: 'rbac.subject.bind',
+      resourceType: 'rbac-role',
+      resourceId: saved.roleSlug,
+      environment: 'uat',
+      result: 'SUCCESS',
+      metadata: { subjectRef: saved.subjectRef },
+    });
+    res.json(saved);
+  });
+
+  router.delete('/rbac/roles/:roleSlug/subjects', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceRbacWritePermission);
+    const subjectRef = String(
+      req.query.subjectRef ?? req.body?.subjectRef ?? '',
+    ).trim();
+    if (!subjectRef) {
+      throw new InputError('subjectRef is required');
+    }
+    const roleSlug = sanitizeEntityName(req.params.roleSlug);
+    await store.deleteRoleSubject(roleSlug, subjectRef);
+    await notifyRbacUpdated('role-subject-removed', roleSlug);
+    await notifyCatalogDelta('role-subject-removed', subjectRef);
+    await audit.emit({
+      actor,
+      action: 'rbac.subject.unbind',
+      resourceType: 'rbac-role',
+      resourceId: roleSlug,
+      environment: 'uat',
+      result: 'SUCCESS',
+      metadata: { subjectRef },
+    });
+    res.json({ deleted: true, roleSlug, subjectRef });
+  });
+
+  router.put('/rbac/roles/:roleSlug/policies', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceRbacWritePermission);
+    const roleSlug = sanitizeEntityName(req.params.roleSlug);
+
+    if (Array.isArray(req.body?.policies)) {
+      const parsed = setRolePoliciesSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new InputError(`Invalid policies payload: ${parsed.error.message}`);
+      }
+      const items = await store.setRolePolicies(roleSlug, parsed.data.policies);
+      await notifyRbacUpdated('role-policies-replaced', roleSlug);
+      await audit.emit({
+        actor,
+        action: 'rbac.policies.replace',
+        resourceType: 'rbac-role',
+        resourceId: roleSlug,
+        environment: 'uat',
+        result: 'SUCCESS',
+        metadata: { policyCount: items.length },
+      });
+      res.json({ items });
+      return;
+    }
+
+    const singleParsed = singleRolePolicySchema.safeParse(req.body);
+    if (!singleParsed.success) {
+      throw new InputError(
+        `Invalid policy payload: ${singleParsed.error.message}`,
+      );
+    }
+    const saved = await store.upsertRolePolicy(
+      roleSlug,
+      singleParsed.data.permissionName,
+      singleParsed.data.effect,
+    );
+    await notifyRbacUpdated('role-policy-upserted', roleSlug);
+    await audit.emit({
+      actor,
+      action: 'rbac.policy.upsert',
+      resourceType: 'rbac-role',
+      resourceId: roleSlug,
+      environment: 'uat',
+      result: 'SUCCESS',
+      metadata: {
+        permissionName: saved.permissionName,
+        effect: saved.effect,
+      },
+    });
+    res.json(saved);
+  });
 
   router.get('/migration/runs', async (req, res) => {
     await requirePerm(req, orgGovernanceReadPermission, true);

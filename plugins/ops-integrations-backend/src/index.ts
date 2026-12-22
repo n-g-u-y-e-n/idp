@@ -12,7 +12,12 @@ import { DefectDojoAdapter } from './adapters/DefectDojoAdapter';
 import { JiraLinearBAdapter } from './adapters/JiraLinearBAdapter';
 import { RedisMetricsAdapter } from './adapters/RedisMetricsAdapter';
 import { UnifiedLogsAdapter } from './adapters/UnifiedLogsAdapter';
-import { createOpsIntegrationsRouter } from './router';
+import {
+  createOpsIntegrationsRouter,
+  opsIntegrationsReadPermission,
+  opsLogsReadPermission,
+  opsRedisReadPermission,
+} from './router';
 
 export const opsIntegrationsPlugin = createBackendPlugin({
   pluginId: 'ops-integrations',
@@ -23,6 +28,7 @@ export const opsIntegrationsPlugin = createBackendPlugin({
         httpAuth: coreServices.httpAuth,
         auth: coreServices.auth,
         permissions: coreServices.permissions,
+        permissionsRegistry: coreServices.permissionsRegistry,
         discovery: coreServices.discovery,
         config: coreServices.rootConfig,
         logger: coreServices.logger,
@@ -32,10 +38,16 @@ export const opsIntegrationsPlugin = createBackendPlugin({
         httpAuth,
         auth,
         permissions,
+        permissionsRegistry,
         discovery,
         config,
         logger,
       }) {
+        permissionsRegistry.addPermissions([
+          opsIntegrationsReadPermission,
+          opsLogsReadPermission,
+          opsRedisReadPermission,
+        ]);
         const mode = resolveAdapterMode(
           config.getOptionalString('opsIntegrations.mode'),
         );

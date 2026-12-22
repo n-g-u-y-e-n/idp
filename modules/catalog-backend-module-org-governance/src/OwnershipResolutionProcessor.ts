@@ -120,6 +120,9 @@ export function applyOwnershipResolutionToEntity(
   const nextSpec: NonNullable<Entity['spec']> = {
     ...(entity.spec ?? {}),
   };
+  if (contributors.size > 0) {
+    nextSpec.contributors = Array.from(contributors);
+  }
 
   // Tier 1: governed (explicit Git catalog-info.yaml or static YAML file)
   if (!isBrownfieldOrigin) {

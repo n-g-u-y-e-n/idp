@@ -23,6 +23,10 @@ import {
   globMatchesPath,
   OwnershipResolutionProcessor,
 } from './OwnershipResolutionProcessor';
+import {
+  isEntityContributorCondition,
+  isEntityContributorRule,
+} from './permissionRules';
 
 const ORG_GOVERNANCE_CATALOG_DELTA_TOPIC = 'org-governance.catalog-delta';
 
@@ -33,13 +37,23 @@ export const catalogModuleOrgGovernance = createBackendModule({
     reg.registerInit({
       deps: {
         catalog: catalogProcessingExtensionPoint,
+        permissionsRegistry: coreServices.permissionsRegistry,
         discovery: coreServices.discovery,
         auth: coreServices.auth,
         logger: coreServices.logger,
         scheduler: coreServices.scheduler,
         events: eventsServiceRef,
       },
-      async init({ catalog, discovery, auth, logger, scheduler, events }) {
+      async init({
+        catalog,
+        permissionsRegistry,
+        discovery,
+        auth,
+        logger,
+        scheduler,
+        events,
+      }) {
+        permissionsRegistry.addPermissionRules([isEntityContributorRule]);
         const orgProvider = new OrgEntityProvider(discovery, auth, logger);
         const brownfieldProvider = new BrownfieldInventoryEntityProvider(
           discovery,
@@ -106,4 +120,6 @@ export {
   globMatchesPath,
   synthesizeApiDefinition,
   normalizeBackstageApiType,
+  isEntityContributorRule,
+  isEntityContributorCondition,
 };
