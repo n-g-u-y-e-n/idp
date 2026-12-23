@@ -1,44 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import {
-  Avatar,
-  Box,
   Button,
+  Callout,
   Card,
-  CardContent,
-  Chip,
   Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControl,
-  Grid,
-  InputLabel,
-  MenuItem,
-  Paper,
-  Select,
+  DialogBody,
+  DialogFooter,
+  FormGroup,
+  HTMLSelect,
+  HTMLTable,
+  ProgressBar,
+  Section,
+  SectionCard,
   Tab,
   Tabs,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@material-ui/core';
-import GroupIcon from '@material-ui/icons/Group';
-import AssignmentTurnedInIcon from '@material-ui/icons/AssignmentTurnedIn';
-import GavelIcon from '@material-ui/icons/Gavel';
-import RefreshIcon from '@material-ui/icons/Refresh';
+  Tag,
+} from '@blueprintjs/core';
 import { Entity, stringifyEntityRef } from '@backstage/catalog-model';
-import {
-  Content,
-  Header,
-  HeaderLabel,
-  Page,
-  Progress,
-} from '@backstage/core-components';
 import { useApi, useApiHolder } from '@backstage/frontend-plugin-api';
 import { catalogApiRef } from '@backstage/plugin-catalog-react';
 import {
@@ -58,13 +37,7 @@ import {
   OrgUserRecord,
 } from '@internal/shared-types';
 
-function getInitials(name: string): string {
-  return name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map(p => p[0]?.toUpperCase() ?? '')
-    .join('');
-}
+type SquadTabId = 'services' | 'apis' | 'triage';
 
 export const SquadHubPage = () => {
   const apiHolder = useApiHolder();
@@ -72,10 +45,11 @@ export const SquadHubPage = () => {
   const catalogApi = useApi(catalogApiRef);
   const uatK8sApi = useApi(uatK8sOpsApiRef);
   const opsApi = useApi(opsIntegrationsApiRef);
+  const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState<SquadTabId>('services');
 
   const [groups, setGroups] = useState<Entity[]>([]);
   const [users, setUsers] = useState<Entity[]>([]);
@@ -92,9 +66,10 @@ export const SquadHubPage = () => {
   const [selectedSquadName, setSelectedSquadName] = useState<string>('');
   const [dora, setDora] = useState<DoraMetricsSnapshot | null>(null);
 
-  // Claim Dialog state
   const [claimTarget, setClaimTarget] = useState<UatWorkloadItem | null>(null);
-  const [claimOwner, setClaimOwner] = useState<string>('group:default/payment-platform');
+  const [claimOwner, setClaimOwner] = useState<string>(
+    'group:default/payment-platform',
+  );
   const [claimLayer, setClaimLayer] =
     useState<ClaimWorkloadPayload['architectureLayer']>('service');
   const [claimCriticality, setClaimCriticality] =
@@ -203,7 +178,6 @@ export const SquadHubPage = () => {
   const sortedGroups = useMemo(() => {
     return [...groups]
       .filter(g => {
-        // Hide internal RBAC role groups from Squad cards
         if (String(g.spec?.type ?? '').toLowerCase() === 'role') return false;
         if (parentFilter !== 'all') {
           const unit = govUnitBySlug.get(g.metadata.name.toLowerCase());
@@ -297,11 +271,17 @@ export const SquadHubPage = () => {
     [workloads],
   );
 
+  const ownedSystems = useMemo(() => {
+    if (!selectedGroup) return [];
+    const slug = selectedGroup.metadata.name.toLowerCase();
+    return govSystems.filter(
+      s => (s.ownerUnitSlug ?? '').toLowerCase() === slug,
+    );
+  }, [govSystems, selectedGroup]);
+
   const openClaimDialog = (w: UatWorkloadItem) => {
     setClaimTarget(w);
-    setClaimOwner(
-      selectedGroupRef || 'group:default/payment-platform',
-    );
+    setClaimOwner(selectedGroupRef || 'group:default/payment-platform');
     const validLayers = [
       'channel',
       'bff',
@@ -315,14 +295,6 @@ export const SquadHubPage = () => {
     setClaimLayer(matchedLayer ?? 'service');
     setClaimCriticality('tier-2');
   };
-
-  const ownedSystems = useMemo(() => {
-    if (!selectedGroup) return [];
-    const slug = selectedGroup.metadata.name.toLowerCase();
-    return govSystems.filter(
-      s => (s.ownerUnitSlug ?? '').toLowerCase() === slug,
-    );
-  }, [govSystems, selectedGroup]);
 
   const submitClaim = async () => {
     if (!claimTarget) return;
@@ -353,664 +325,563 @@ export const SquadHubPage = () => {
   };
 
   return (
-    <Page themeId="home">
-      <Header
-        title="Squad Hub"
-        subtitle="Teams, owned services, and DORA metrics"
+    <div className="idp-page">
+      <div className="idp-toolbar">
+        <div className="idp-toolbar-left">
+          <h1 className="idp-page-title">
+            Squads &amp; Org Units ({sortedGroups.length})
+          </h1>
+          <Tag minimal intent="primary">
+            Members: {users.length}
+          </Tag>
+          <Tag minimal intent={unclaimedWorkloads.length > 0 ? 'warning' : 'none'}>
+            Unclaimed: {unclaimedWorkloads.length}
+          </Tag>
+          {parentUnits.length > 0 && (
+            <HTMLSelect
+              aria-label="Filter squads by division or department"
+              value={parentFilter}
+              onChange={e => setParentFilter(e.target.value)}
+            >
+              <option value="all">All Divisions / Departments</option>
+              {parentUnits.map(pu => (
+                <option key={pu.slug} value={pu.slug}>
+                  {pu.title} ({pu.unitType})
+                </option>
+              ))}
+            </HTMLSelect>
+          )}
+        </div>
+
+        <div className="idp-toolbar-right">
+          <Button
+            size="small"
+            variant="outlined"
+            icon="shield"
+            onClick={() => navigate('/governance')}
+          >
+            Governance &amp; RBAC
+          </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            icon="refresh"
+            disabled={loading}
+            onClick={loadAll}
+          >
+            Refresh
+          </Button>
+        </div>
+      </div>
+
+      {loading && <ProgressBar intent="primary" />}
+      {error && (
+        <Callout intent="danger" style={{ marginBottom: 12 }}>
+          {error}
+        </Callout>
+      )}
+
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(250px, 1fr) minmax(0, 3fr)',
+          gap: 12,
+          alignItems: 'start',
+        }}
       >
-        <HeaderLabel label="Teams" value={String(groups.length)} />
-        <HeaderLabel label="Members" value={String(users.length)} />
-        <HeaderLabel label="Unclaimed" value={String(unclaimedWorkloads.length)} />
-      </Header>
+        {/* Left pane: Dense Squad Selector List */}
+        <Section compact title="Squad Directory">
+          <div className="idp-table-wrap" style={{ border: 0 }}>
+            <HTMLTable compact interactive>
+              <tbody>
+                {sortedGroups.map(group => {
+                  const ref = stringifyEntityRef(group).toLowerCase();
+                  const count = (membersByGroup.get(ref) ?? []).length;
+                  const isSelected =
+                    selectedGroup?.metadata.name === group.metadata.name;
+                  const unitType = String(group.spec?.type ?? 'team');
 
-      <Content>
-        {loading && <Progress />}
-        {error && (
-          <Paper variant="outlined" style={{ padding: 12, marginBottom: 16 }}>
-            <Typography color="error" variant="body2">
-              {error}
-            </Typography>
-          </Paper>
-        )}
+                  return (
+                    <tr
+                      key={group.metadata.name}
+                      className={
+                        isSelected ? 'idp-table-row--selected' : undefined
+                      }
+                      onClick={() => setSelectedSquadName(group.metadata.name)}
+                    >
+                      <td>
+                        <div style={{ fontWeight: 600 }}>
+                          {group.metadata.title ?? group.metadata.name}
+                        </div>
+                        <div
+                          className="idp-mono"
+                          style={{ color: 'var(--idp-fg-muted)' }}
+                        >
+                          {unitType} · {count} members
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </HTMLTable>
+          </div>
+        </Section>
 
-        <Box
-          display="flex"
-          justifyContent="space-between"
-          alignItems="center"
-          flexWrap="wrap"
-          style={{ gap: 10 }}
-          mb={1.5}
-        >
-          <Box display="flex" alignItems="center" style={{ gap: 12 }}>
-            <Typography variant="h6" style={{ fontWeight: 700 }}>
-              Squads & Org Units ({sortedGroups.length})
-            </Typography>
-            {parentUnits.length > 0 && (
-              <Select
-                variant="outlined"
-                value={parentFilter}
-                onChange={e => setParentFilter(String(e.target.value))}
-                style={{
-                  height: 32,
-                  borderRadius: 999,
-                  backgroundColor: '#FFFFFF',
-                  fontSize: '0.8rem',
-                }}
-              >
-                <MenuItem value="all">All Divisions / Departments</MenuItem>
-                {parentUnits.map(pu => (
-                  <MenuItem key={pu.slug} value={pu.slug}>
-                    {pu.title} ({pu.unitType})
-                  </MenuItem>
-                ))}
-              </Select>
-            )}
-          </Box>
-          <Box display="flex" style={{ gap: 8 }}>
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<GavelIcon />}
-              component={RouterLink}
-              to="/governance"
-            >
-              Governance & RBAC
-            </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<RefreshIcon />}
-              onClick={loadAll}
-            >
-              Refresh
-            </Button>
-          </Box>
-        </Box>
-
-        <Grid container spacing={2} style={{ marginBottom: 20 }}>
-          {sortedGroups.map(group => {
-            const ref = stringifyEntityRef(group).toLowerCase();
-            const memberCount = (membersByGroup.get(ref) ?? []).length;
-            const svcCount = components.filter(
-              c => String(c.spec?.owner ?? '').toLowerCase() === ref,
-            ).length;
-            const isSelected = group.metadata.name === selectedGroup?.metadata.name;
-            const isSquad =
-              String(group.spec?.type ?? '').toLowerCase() === 'squad';
-
-            return (
-              <Grid item xs={12} sm={6} md={4} key={group.metadata.name}>
-                <Card
-                  variant="outlined"
-                  onClick={() => setSelectedSquadName(group.metadata.name)}
-                  style={{
-                    cursor: 'pointer',
-                    borderColor: isSelected ? '#4F46E5' : undefined,
-                    backgroundColor: isSelected ? '#EEF2FF' : undefined,
-                    borderWidth: isSelected ? 2 : 1,
-                    borderRadius: 10,
-                    height: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                  }}
+        {/* Right pane: Selected Squad Operational Detail */}
+        {selectedGroup && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <Section
+              compact
+              title={
+                selectedGroup.metadata.title ?? selectedGroup.metadata.name
+              }
+              subtitle={selectedGroup.metadata.description}
+              rightElement={
+                <RouterLink
+                  to={`/catalog/default/group/${selectedGroup.metadata.name}`}
+                  style={{ textDecoration: 'none' }}
                 >
-                  <CardContent
+                  <Button size="small" variant="outlined" endIcon="arrow-right">
+                    Catalog Group Entity
+                  </Button>
+                </RouterLink>
+              }
+            >
+              <SectionCard padded>
+                {ownedSystems.length > 0 && (
+                  <div
                     style={{
-                      flexGrow: 1,
                       display: 'flex',
-                      flexDirection: 'column',
+                      flexWrap: 'wrap',
+                      gap: 6,
+                      marginBottom: 10,
                     }}
                   >
-                    <Box
-                      display="flex"
-                      justifyContent="space-between"
-                      alignItems="flex-start"
-                      style={{ gap: 8 }}
-                      mb={0.75}
-                    >
-                      <Box display="flex" alignItems="center" style={{ gap: 8 }}>
-                        <GroupIcon
-                          color={isSelected ? 'primary' : 'action'}
-                          fontSize="small"
-                          style={{ flexShrink: 0 }}
-                        />
-                        <Typography variant="subtitle1" style={{ fontWeight: 600 }}>
-                          {group.metadata.title ?? group.metadata.name}
-                        </Typography>
-                      </Box>
-                      <Chip
-                        size="small"
-                        color={isSquad ? 'primary' : 'default'}
-                        label={String(group.spec?.type ?? 'team')}
-                        style={{ flexShrink: 0 }}
-                      />
-                    </Box>
-                    <Typography
-                      variant="body2"
-                      color="textSecondary"
-                      style={{ marginBottom: 14 }}
-                    >
-                      {group.metadata.description ?? 'No description'}
-                    </Typography>
-                    <Box display="flex" style={{ gap: 8, marginTop: 'auto' }}>
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        label={`${memberCount} Members`}
-                      />
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        label={`${svcCount} Services`}
-                      />
-                    </Box>
-                  </CardContent>
-                </Card>
-              </Grid>
-            );
-          })}
-        </Grid>
+                    {ownedSystems.map(sys => (
+                      <RouterLink
+                        key={sys.slug}
+                        to={`/catalog/default/system/${encodeURIComponent(
+                          sys.slug,
+                        )}`}
+                        style={{ textDecoration: 'none' }}
+                      >
+                        <Tag interactive intent="primary" minimal>
+                          System: {sys.title}
+                        </Tag>
+                      </RouterLink>
+                    ))}
+                  </div>
+                )}
 
-        {selectedGroup && (
-          <Paper variant="outlined" style={{ padding: 16 }}>
-            <Box
-              display="flex"
-              justifyContent="space-between"
-              alignItems="flex-start"
-              flexWrap="wrap"
-              style={{ gap: 12 }}
-              mb={2}
-            >
-              <Box>
-                <Typography variant="h5" style={{ fontWeight: 600 }}>
-                  {selectedGroup.metadata.title ?? selectedGroup.metadata.name}
-                </Typography>
-                <Typography variant="body2" color="textSecondary">
-                  {selectedGroup.metadata.description}
-                </Typography>
-                <Box display="flex" flexWrap="wrap" style={{ gap: 8 }} mt={1}>
-                  {selectedGroup.metadata.annotations?.['idp.internal/domain'] && (
-                    <Chip
-                      size="small"
-                      label={`Domain: ${selectedGroup.metadata.annotations['idp.internal/domain']}`}
-                    />
-                  )}
-                  {selectedGroup.metadata.annotations?.['idp.internal/jira-project'] && (
-                    <Chip
-                      size="small"
-                      label={`Jira: ${selectedGroup.metadata.annotations['idp.internal/jira-project']}`}
-                    />
-                  )}
-                  {selectedGroup.metadata.annotations?.['idp.internal/gitlab-group'] && (
-                    <Chip
-                      size="small"
-                      label={`GitLab: ${selectedGroup.metadata.annotations['idp.internal/gitlab-group']}`}
-                    />
-                  )}
-                  {ownedSystems.map(sys => (
-                    <Chip
-                      key={sys.slug}
-                      size="small"
-                      variant="outlined"
-                      color="primary"
-                      component={RouterLink}
-                      clickable
-                      to={`/catalog?system=${encodeURIComponent(sys.slug)}`}
-                      label={`System: ${sys.title}`}
-                    />
-                  ))}
-                </Box>
-              </Box>
-              <Button
-                size="small"
-                variant="outlined"
-                component={RouterLink}
-                to={`/catalog/default/group/${selectedGroup.metadata.name}`}
-              >
-                Open in Catalog
-              </Button>
-            </Box>
-
-            {dora && (
-              <Grid container spacing={2} style={{ marginBottom: 16 }}>
-                {[
-                  {
-                    label: 'Deploy Frequency',
-                    value: `${dora.deploymentFrequencyPerWeek}/wk`,
-                  },
-                  { label: 'Lead Time', value: `${dora.leadTimeHours}h` },
-                  {
-                    label: 'Change Failure Rate',
-                    value: `${dora.changeFailureRatePct}%`,
-                  },
-                  { label: 'MTTR', value: `${dora.mttrMinutes} min` },
-                ].map(m => (
-                  <Grid item xs={6} sm={3} key={m.label}>
-                    <Card variant="outlined">
-                      <CardContent style={{ padding: 12 }}>
-                        <Typography variant="h6" color="primary">
-                          {m.value}
-                        </Typography>
-                        <Typography variant="caption" color="textSecondary">
-                          {m.label} (30d)
-                        </Typography>
-                      </CardContent>
+                {dora && (
+                  <div className="idp-kpi-grid">
+                    <Card className="idp-kpi-card">
+                      <div className="idp-kpi-label">Deploys / wk</div>
+                      <div className="idp-kpi-value">
+                        {dora.deploymentFrequencyPerWeek}
+                      </div>
                     </Card>
-                  </Grid>
-                ))}
-              </Grid>
-            )}
+                    <Card className="idp-kpi-card">
+                      <div className="idp-kpi-label">Lead Time</div>
+                      <div className="idp-kpi-value">{dora.leadTimeHours}h</div>
+                    </Card>
+                    <Card className="idp-kpi-card">
+                      <div className="idp-kpi-label">Change Failure</div>
+                      <div className="idp-kpi-value">
+                        {dora.changeFailureRatePct}%
+                      </div>
+                    </Card>
+                    <Card className="idp-kpi-card">
+                      <div className="idp-kpi-label">MTTR</div>
+                      <div className="idp-kpi-value">{dora.mttrMinutes}m</div>
+                    </Card>
+                  </div>
+                )}
 
-            <Tabs
-              value={tab}
-              onChange={(_e, v) => setTab(v)}
-              indicatorColor="primary"
-              textColor="primary"
-              style={{ marginBottom: 16 }}
-            >
-              <Tab label={`Members (${selectedMembers.length})`} />
-              <Tab
-                label={`Services & APIs (${ownedComponents.length + ownedApis.length})`}
-              />
-              <Tab label={`Unclaimed (${unclaimedWorkloads.length})`} />
-            </Tabs>
+                <div
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 600,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.05em',
+                    color: 'var(--idp-fg-secondary)',
+                    marginBottom: 6,
+                  }}
+                >
+                  Roster ({selectedMembers.length})
+                </div>
+                <div className="idp-table-wrap">
+                  <HTMLTable compact striped>
+                    <thead>
+                      <tr>
+                        <th>Member</th>
+                        <th>Role</th>
+                        <th>Email</th>
+                        <th>GitLab</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedMembers.map(member => {
+                        const profile =
+                          (member.spec?.profile as
+                            | { displayName?: string; email?: string }
+                            | undefined) ?? {};
+                        const displayName =
+                          profile.displayName ?? member.metadata.name;
+                        const govUser = govUserBySlug.get(
+                          member.metadata.name.toLowerCase(),
+                        );
+                        const memberRole = selectedGroup
+                          ? memberRoleByUnitAndUser.get(
+                              `${selectedGroup.metadata.name.toLowerCase()}:${member.metadata.name.toLowerCase()}`,
+                            )
+                          : undefined;
 
-            {tab === 0 && (
-              <TableContainer style={{ overflowX: 'auto' }}>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Member</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Email & GitLab</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        Squad Role
-                      </TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Groups</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {selectedMembers.map(user => {
-                      const profile = (user.spec?.profile ?? {}) as {
-                        displayName?: string;
-                        email?: string;
-                      };
-                      const displayName =
-                        profile.displayName ?? user.metadata.name;
-                      const memberOf =
-                        (user.spec?.memberOf as string[] | undefined) ?? [];
-                      const govUser = govUserBySlug.get(
-                        user.metadata.name.toLowerCase(),
-                      );
-                      const govRole = selectedGroup
-                        ? memberRoleByUnitAndUser.get(
-                            `${selectedGroup.metadata.name.toLowerCase()}:${user.metadata.name.toLowerCase()}`,
-                          )
-                        : undefined;
-
-                      return (
-                        <TableRow key={user.metadata.name} hover>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            <Box display="flex" alignItems="center" style={{ gap: 10 }}>
-                              <Avatar style={{ width: 28, height: 28, fontSize: 12 }}>
-                                {getInitials(displayName)}
-                              </Avatar>
+                        return (
+                          <tr key={member.metadata.name}>
+                            <td>
                               <RouterLink
-                                to={`/catalog/default/user/${user.metadata.name}`}
-                                style={{ fontWeight: 600, textDecoration: 'none' }}
+                                to={`/catalog/default/user/${member.metadata.name}`}
+                                className="idp-link"
                               >
                                 {displayName}
                               </RouterLink>
-                            </Box>
-                          </TableCell>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            <span>{profile.email ?? govUser?.email ?? '—'}</span>
-                            {govUser?.gitlabUsername && (
-                              <Typography
-                                variant="caption"
-                                display="block"
-                                color="textSecondary"
+                            </td>
+                            <td>
+                              <Tag
+                                minimal
+                                intent={
+                                  memberRole === 'squad_lead' ||
+                                  memberRole === 'tech_lead'
+                                    ? 'primary'
+                                    : 'none'
+                                }
                               >
-                                @{govUser.gitlabUsername}
-                              </Typography>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <Chip
-                              size="small"
-                              color={
-                                govRole === 'squad_lead' ||
-                                govRole === 'tech_lead'
-                                  ? 'primary'
-                                  : 'default'
-                              }
-                              label={
-                                govRole ?? user.metadata.title ?? 'member'
-                              }
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <Box display="flex" flexWrap="wrap" style={{ gap: 4 }}>
-                              {memberOf.map(g => (
-                                <Chip
-                                  key={g}
-                                  size="small"
-                                  variant="outlined"
-                                  label={g.replace('group:default/', '')}
-                                />
-                              ))}
-                            </Box>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                    {selectedMembers.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={4}>
-                          <Typography variant="body2" color="textSecondary">
-                            No members currently mapped to this group.
-                          </Typography>
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
+                                {memberRole ?? 'member'}
+                              </Tag>
+                            </td>
+                            <td>{profile.email ?? govUser?.email ?? '—'}</td>
+                            <td className="idp-mono">
+                              {govUser?.gitlabUsername
+                                ? `@${govUser.gitlabUsername}`
+                                : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {selectedMembers.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={4}
+                            style={{
+                              textAlign: 'center',
+                              padding: 14,
+                              color: 'var(--idp-fg-muted)',
+                            }}
+                          >
+                            No members currently listed in this group.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </HTMLTable>
+                </div>
+              </SectionCard>
+            </Section>
 
-            {tab === 1 && (
-              <TableContainer style={{ overflowX: 'auto' }}>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Entity</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Type</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Provenance</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Criticality</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Runtime</TableCell>
-                      <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
-                        Actions
-                      </TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {ownedComponents.map(comp => {
-                      const live = workloadByEntityName.get(
-                        comp.metadata.name.toLowerCase(),
-                      );
-                      const prov =
-                        comp.metadata.annotations?.['idp.internal/provenance'] ??
-                        live?.provenance ??
-                        'governed';
-                      return (
-                        <TableRow key={comp.metadata.name} hover>
-                          <TableCell style={{ minWidth: 180 }}>
+            <div>
+              <Tabs
+                id="idp-squad-detail-tabs"
+                selectedTabId={tab}
+                onChange={id => setTab(id as SquadTabId)}
+              >
+                <Tab
+                  id="services"
+                  title={`Owned Services (${ownedComponents.length})`}
+                  icon="cube"
+                />
+                <Tab
+                  id="apis"
+                  title={`Owned APIs (${ownedApis.length})`}
+                  icon="code"
+                />
+                <Tab
+                  id="triage"
+                  title={`Unclaimed Triage (${unclaimedWorkloads.length})`}
+                  icon="endorsed"
+                />
+              </Tabs>
+
+              <div className="idp-table-wrap" style={{ marginTop: 8 }}>
+                {tab === 'services' && (
+                  <HTMLTable compact interactive striped>
+                    <thead>
+                      <tr>
+                        <th>Component</th>
+                        <th>Layer / Type</th>
+                        <th>System</th>
+                        <th>Provenance</th>
+                        <th>UAT Sync / Health</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ownedComponents.map(comp => {
+                        const ann = comp.metadata.annotations ?? {};
+                        const runtime = workloadByEntityName.get(
+                          comp.metadata.name.toLowerCase(),
+                        );
+                        return (
+                          <tr key={comp.metadata.name}>
+                            <td>
+                              <RouterLink
+                                to={`/catalog/default/component/${comp.metadata.name}`}
+                                className="idp-link"
+                              >
+                                {comp.metadata.name}
+                              </RouterLink>
+                            </td>
+                            <td>
+                              <Tag minimal className="idp-mono">
+                                {ann['idp.internal/architecture-layer'] ??
+                                  String(comp.spec?.type ?? 'service')}
+                              </Tag>
+                            </td>
+                            <td>{String(comp.spec?.system ?? '—')}</td>
+                            <td>
+                              <Tag minimal intent="primary">
+                                {ann['idp.internal/provenance'] ?? 'governed'}
+                              </Tag>
+                            </td>
+                            <td>
+                              {runtime ? (
+                                <span>
+                                  {runtime.argoCd?.syncStatus ?? '—'} /{' '}
+                                  {runtime.argoCd?.healthStatus ?? '—'}
+                                </span>
+                              ) : (
+                                '—'
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {ownedComponents.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={5}
+                            style={{
+                              textAlign: 'center',
+                              padding: 16,
+                              color: 'var(--idp-fg-muted)',
+                            }}
+                          >
+                            No components owned by this squad yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </HTMLTable>
+                )}
+
+                {tab === 'apis' && (
+                  <HTMLTable compact interactive striped>
+                    <thead>
+                      <tr>
+                        <th>API</th>
+                        <th>Type</th>
+                        <th>Lifecycle</th>
+                        <th>System</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ownedApis.map(api => (
+                        <tr key={api.metadata.name}>
+                          <td>
                             <RouterLink
-                              to={`/catalog/default/component/${comp.metadata.name}`}
-                              style={{ fontWeight: 600, textDecoration: 'none' }}
+                              to={`/catalog/default/api/${api.metadata.name}`}
+                              className="idp-link"
                             >
-                              {comp.metadata.title ?? comp.metadata.name}
+                              {api.metadata.name}
                             </RouterLink>
-                            <Typography
-                              variant="caption"
-                              display="block"
-                              color="textSecondary"
-                            >
-                              {comp.metadata.name}
-                            </Typography>
-                          </TableCell>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            Component ·{' '}
-                            {comp.metadata.annotations?.[
-                              'idp.internal/architecture-layer'
-                            ] ?? String(comp.spec?.type ?? 'service')}
-                          </TableCell>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            <Chip
+                          </td>
+                          <td>
+                            <Tag minimal className="idp-mono">
+                              {String(api.spec?.type ?? 'openapi')}
+                            </Tag>
+                          </td>
+                          <td>{String(api.spec?.lifecycle ?? '—')}</td>
+                          <td>{String(api.spec?.system ?? '—')}</td>
+                        </tr>
+                      ))}
+                      {ownedApis.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={4}
+                            style={{
+                              textAlign: 'center',
+                              padding: 16,
+                              color: 'var(--idp-fg-muted)',
+                            }}
+                          >
+                            No APIs owned by this squad yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </HTMLTable>
+                )}
+
+                {tab === 'triage' && (
+                  <HTMLTable compact interactive striped>
+                    <thead>
+                      <tr>
+                        <th>Workload</th>
+                        <th>Cluster / Namespace</th>
+                        <th>Replicas</th>
+                        <th>Sync / Health</th>
+                        <th style={{ textAlign: 'right' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {unclaimedWorkloads.map(w => (
+                        <tr key={`${w.cluster}-${w.namespace}-${w.name}`}>
+                          <td>
+                            <strong>{w.name}</strong>
+                          </td>
+                          <td className="idp-mono">
+                            {w.cluster} / {w.namespace}
+                          </td>
+                          <td>
+                            {w.readyReplicas}/{w.desiredReplicas}
+                          </td>
+                          <td>
+                            {w.argoCd?.syncStatus ?? '—'} /{' '}
+                            {w.argoCd?.healthStatus ?? '—'}
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <Button
                               size="small"
-                              color={
-                                prov === 'governed'
-                                  ? 'primary'
-                                  : prov === 'claimed'
-                                    ? 'secondary'
-                                    : 'default'
-                              }
-                              label={prov}
-                            />
-                          </TableCell>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            {comp.metadata.annotations?.['idp.internal/criticality'] ??
-                              '—'}
-                          </TableCell>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            {live
-                              ? `${live.namespace} · ${live.readyReplicas}/${live.desiredReplicas} pods · ${live.argoCd?.syncStatus ?? 'No Argo'}`
-                              : 'Not deployed in UAT'}
-                          </TableCell>
-                          <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
-                            <Box display="flex" justifyContent="flex-end" style={{ gap: 6 }}>
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                component={RouterLink}
-                                to={`/catalog/default/component/${comp.metadata.name}/kubernetes`}
-                              >
-                                K8s
-                              </Button>
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                component={RouterLink}
-                                to={`/catalog/default/component/${comp.metadata.name}/argocd`}
-                              >
-                                Argo CD
-                              </Button>
-                            </Box>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                    {ownedApis.map(apiEntity => (
-                      <TableRow key={`api-${apiEntity.metadata.name}`} hover>
-                        <TableCell style={{ minWidth: 180 }}>
-                          <RouterLink
-                            to={`/catalog/default/api/${apiEntity.metadata.name}`}
-                            style={{ fontWeight: 600, textDecoration: 'none' }}
+                              intent="primary"
+                              icon="endorsed"
+                              onClick={() => openClaimDialog(w)}
+                            >
+                              Claim Ownership
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                      {unclaimedWorkloads.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={5}
+                            style={{
+                              textAlign: 'center',
+                              padding: 16,
+                              color: 'var(--idp-fg-muted)',
+                            }}
                           >
-                            {apiEntity.metadata.title ?? apiEntity.metadata.name}
-                          </RouterLink>
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          API ({String(apiEntity.spec?.type ?? 'openapi')})
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          <Chip size="small" color="primary" label="governed" />
-                        </TableCell>
-                        <TableCell>—</TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          OpenAPI Contract
-                        </TableCell>
-                        <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            component={RouterLink}
-                            to={`/catalog/default/api/${apiEntity.metadata.name}/definition`}
-                          >
-                            Spec
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                    {ownedComponents.length === 0 && ownedApis.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={6}>
-                          <Typography variant="body2" color="textSecondary">
-                            No services owned yet.
-                          </Typography>
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-
-            {tab === 2 && (
-              <TableContainer style={{ overflowX: 'auto' }}>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Service</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Namespace</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Layer</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Version</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Argo CD</TableCell>
-                      <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
-                        Action
-                      </TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {unclaimedWorkloads.map(w => (
-                      <TableRow key={`${w.cluster}/${w.namespace}/${w.name}`} hover>
-                        <TableCell style={{ minWidth: 180 }}>
-                          <RouterLink
-                            to={`/catalog/default/component/${w.entityName}`}
-                            style={{ fontWeight: 600, textDecoration: 'none' }}
-                          >
-                            {w.name}
-                          </RouterLink>
-                          <Typography
-                            variant="caption"
-                            display="block"
-                            color="textSecondary"
-                          >
-                            {w.gitlabSlug ?? 'Auto-discovered from K8s'}
-                          </Typography>
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          {w.namespace}
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          {w.architectureLayer}
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          <code>{w.version}</code>
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          {w.argoCd?.syncStatus ?? '—'}
-                        </TableCell>
-                        <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
-                          <Button
-                            size="small"
-                            variant="contained"
-                            color="primary"
-                            startIcon={<AssignmentTurnedInIcon />}
-                            onClick={() => openClaimDialog(w)}
-                          >
-                            Claim
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                    {unclaimedWorkloads.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={6}>
-                          <Typography variant="body2" color="textSecondary">
-                            All discovered services are claimed.
-                          </Typography>
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-          </Paper>
+                            All discovered UAT workloads are claimed or
+                            governed.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </HTMLTable>
+                )}
+              </div>
+            </div>
+          </div>
         )}
+      </div>
 
-        <Dialog
-          open={Boolean(claimTarget)}
-          onClose={() => setClaimTarget(null)}
-          maxWidth="xs"
-          fullWidth
-        >
-          <DialogTitle>Claim {claimTarget?.name}</DialogTitle>
-          <DialogContent>
-            <Box display="flex" flexDirection="column" style={{ gap: 14 }} mt={1}>
-              <FormControl variant="outlined" size="small" fullWidth>
-                <InputLabel>Owner</InputLabel>
-                <Select
-                  label="Owner"
-                  value={claimOwner}
-                  onChange={e => setClaimOwner(String(e.target.value))}
-                >
-                  {sortedGroups.map(g => {
-                    const ref = stringifyEntityRef(g).toLowerCase();
-                    return (
-                      <MenuItem key={ref} value={ref}>
-                        {g.metadata.title ?? g.metadata.name}
-                      </MenuItem>
-                    );
-                  })}
-                </Select>
-              </FormControl>
-
-              <FormControl variant="outlined" size="small" fullWidth>
-                <InputLabel>Layer</InputLabel>
-                <Select
-                  label="Layer"
-                  value={claimLayer ?? 'service'}
-                  onChange={e =>
-                    setClaimLayer(
-                      e.target.value as ClaimWorkloadPayload['architectureLayer'],
-                    )
-                  }
-                >
-                  <MenuItem value="channel">Channel</MenuItem>
-                  <MenuItem value="bff">BFF</MenuItem>
-                  <MenuItem value="process-api">Process API</MenuItem>
-                  <MenuItem value="system-api">System API</MenuItem>
-                  <MenuItem value="adapter">Adapter</MenuItem>
-                  <MenuItem value="worker">Worker</MenuItem>
-                  <MenuItem value="service">Service</MenuItem>
-                </Select>
-              </FormControl>
-
-              <FormControl variant="outlined" size="small" fullWidth>
-                <InputLabel>Criticality</InputLabel>
-                <Select
-                  label="Criticality"
-                  value={claimCriticality ?? 'tier-2'}
-                  onChange={e =>
-                    setClaimCriticality(
-                      e.target.value as ClaimWorkloadPayload['criticality'],
-                    )
-                  }
-                >
-                  <MenuItem value="tier-1">Tier 1 (Critical)</MenuItem>
-                  <MenuItem value="tier-2">Tier 2 (High)</MenuItem>
-                  <MenuItem value="tier-3">Tier 3 (Standard)</MenuItem>
-                  <MenuItem value="tier-4">Tier 4 (Low)</MenuItem>
-                </Select>
-              </FormControl>
-            </Box>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setClaimTarget(null)} disabled={claiming}>
-              Cancel
-            </Button>
-            <Button
-              variant="contained"
-              color="primary"
-              onClick={submitClaim}
-              disabled={claiming}
+      <Dialog
+        isOpen={Boolean(claimTarget)}
+        onClose={() => setClaimTarget(null)}
+        title={`Claim Workload — ${claimTarget?.name ?? ''}`}
+        icon="endorsed"
+      >
+        <DialogBody>
+          <FormGroup label="Owner Squad">
+            <HTMLSelect
+              fill
+              value={claimOwner}
+              onChange={e => setClaimOwner(e.target.value)}
             >
-              {claiming ? 'Saving…' : 'Confirm'}
-            </Button>
-          </DialogActions>
-        </Dialog>
-      </Content>
-    </Page>
+              {sortedGroups.map(g => {
+                const ref = stringifyEntityRef(g);
+                return (
+                  <option key={ref} value={ref}>
+                    {g.metadata.title ?? g.metadata.name} ({ref})
+                  </option>
+                );
+              })}
+            </HTMLSelect>
+          </FormGroup>
+          <FormGroup label="Architecture Layer">
+            <HTMLSelect
+              fill
+              value={claimLayer}
+              onChange={e =>
+                setClaimLayer(
+                  e.target.value as ClaimWorkloadPayload['architectureLayer'],
+                )
+              }
+            >
+              {[
+                'channel',
+                'bff',
+                'process-api',
+                'system-api',
+                'adapter',
+                'worker',
+                'service',
+              ].map(l => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </HTMLSelect>
+          </FormGroup>
+          <FormGroup label="Criticality Tier">
+            <HTMLSelect
+              fill
+              value={claimCriticality}
+              onChange={e =>
+                setClaimCriticality(
+                  e.target.value as ClaimWorkloadPayload['criticality'],
+                )
+              }
+            >
+              {['tier-1', 'tier-2', 'tier-3', 'tier-4'].map(t => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </HTMLSelect>
+          </FormGroup>
+        </DialogBody>
+        <DialogFooter
+          actions={
+            <>
+              <Button
+                disabled={claiming}
+                onClick={() => setClaimTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                intent="primary"
+                loading={claiming}
+                disabled={claiming}
+                onClick={submitClaim}
+              >
+                Confirm Claim
+              </Button>
+            </>
+          }
+        />
+      </Dialog>
+    </div>
   );
 };

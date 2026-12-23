@@ -1,4 +1,4 @@
-import CloudQueueIcon from '@material-ui/icons/CloudQueue';
+import { Icon } from '@blueprintjs/core';
 import {
   ApiBlueprint,
   createFrontendPlugin,
@@ -28,7 +28,7 @@ const uatK8sExplorerPage = PageBlueprint.make({
   params: {
     path: '/k8s-explorer',
     title: 'K8s & Argo CD',
-    icon: <CloudQueueIcon />,
+    icon: <Icon icon="cloud-server" />,
     routeRef: uatK8sOpsRouteRef,
     loader: () =>
       import('./UatK8sExplorerPage').then(m => <m.UatK8sExplorerPage />),

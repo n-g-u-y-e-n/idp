@@ -1,5 +1,6 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { BlueprintProvider } from '@blueprintjs/core';
 import { Entity } from '@backstage/catalog-model';
 import {
   renderInTestApp,
@@ -10,7 +11,7 @@ import {
   MockStarredEntitiesApi,
   starredEntitiesApiRef,
 } from '@backstage/plugin-catalog-react';
-import { OpenChoreoCatalogPage } from './OpenChoreoCatalogPage';
+import { BlueprintCatalogPage } from './BlueprintCatalogPage';
 
 const MOCK_ENTITIES: Entity[] = [
   {
@@ -66,7 +67,7 @@ const MOCK_ENTITIES: Entity[] = [
   },
 ];
 
-describe('OpenChoreoCatalogPage', () => {
+describe('BlueprintCatalogPage', () => {
   const mockCatalogApi = {
     getEntities: jest.fn().mockResolvedValue({ items: MOCK_ENTITIES }),
   };
@@ -75,25 +76,38 @@ describe('OpenChoreoCatalogPage', () => {
     jest.clearAllMocks();
   });
 
-  it('renders OpenChoreo horizontal filter toolbar, card-rows, and 84-system drill-down toggle', async () => {
+  it('renders Blueprint dense table, Systems drill-down, and right-hand Drawer quick-inspector', async () => {
     const starredApi = new MockStarredEntitiesApi();
 
     renderInTestApp(
-      <TestApiProvider
-        apis={[
-          [catalogApiRef, mockCatalogApi],
-          [starredEntitiesApiRef, starredApi],
-        ]}
-      >
-        <OpenChoreoCatalogPage />
-      </TestApiProvider>,
+      <BlueprintProvider>
+        <TestApiProvider
+          apis={[
+            [catalogApiRef, mockCatalogApi],
+            [starredEntitiesApiRef, starredApi],
+          ]}
+        >
+          <BlueprintCatalogPage />
+        </TestApiProvider>
+      </BlueprintProvider>,
     );
 
     expect(await screen.findByText('All Components (2)')).toBeInTheDocument();
     expect(screen.getByText('ccwebapp-bff')).toBeInTheDocument();
     expect(screen.getByText('payment-transfer-api')).toBeInTheDocument();
 
-    // Switch to Systems card view and drill into aws-ccwebapp
+    // Open right-hand quick-preview Drawer via inspect button
+    await userEvent.click(screen.getByLabelText('Inspect ccwebapp-bff'));
+    expect(await screen.findByText('Open Full Entity')).toBeInTheDocument();
+    expect(
+      screen.getByText('component:default/ccwebapp-bff'),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Close'));
+    await waitFor(() => {
+      expect(screen.queryByText('Open Full Entity')).not.toBeInTheDocument();
+    });
+
+    // Switch to Systems view and drill into aws-ccwebapp
     await userEvent.click(
       screen.getByRole('button', { name: /Systems \(2\)/i }),
     );
@@ -101,8 +115,6 @@ describe('OpenChoreoCatalogPage', () => {
     expect(screen.getAllByText('1 components')).toHaveLength(2);
 
     await userEvent.click(screen.getByText('AWS CCWebApp'));
-
-    // Drilled back into list view filtered to aws-ccwebapp
     expect(await screen.findByText('All Components (1)')).toBeInTheDocument();
     expect(screen.getByText('ccwebapp-bff')).toBeInTheDocument();
     expect(screen.queryByText('payment-transfer-api')).not.toBeInTheDocument();

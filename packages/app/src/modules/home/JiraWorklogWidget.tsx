@@ -1,33 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
-  Box,
   Button,
-  Chip,
-  Grid,
-  IconButton,
-  LinearProgress,
-  Paper,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
+  Callout,
+  Card,
+  HTMLTable,
+  Intent,
+  ProgressBar,
+  Section,
+  SectionCard,
+  SegmentedControl,
+  Tag,
   Tooltip,
-  Typography,
-} from '@material-ui/core';
-import RefreshIcon from '@material-ui/icons/Refresh';
-import VpnKeyIcon from '@material-ui/icons/VpnKey';
-import OpenInNewIcon from '@material-ui/icons/OpenInNew';
-import WarningIcon from '@material-ui/icons/Warning';
-import { Link } from '@backstage/core-components';
+} from '@blueprintjs/core';
 import { useApi } from '@backstage/frontend-plugin-api';
 import {
   JiraWorklogStatsResponse,
   userConnectionsApiRef,
 } from '@internal/plugin-user-connections';
-
-const WINDOW_OPTIONS = [7, 14, 30] as const;
 
 function buildPlaceholderDays(days: number) {
   const labels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -37,7 +27,8 @@ function buildPlaceholderDays(days: number) {
     const d = new Date(now.getTime() - offset * 86_400_000);
     out.push({
       date: d.toISOString().slice(0, 10),
-      label: days <= 7 ? labels[d.getDay()] : `${d.getMonth() + 1}/${d.getDate()}`,
+      label:
+        days <= 7 ? labels[d.getDay()] : `${d.getMonth() + 1}/${d.getDate()}`,
       hours: 0,
       entries: 0,
     });
@@ -45,56 +36,22 @@ function buildPlaceholderDays(days: number) {
   return out;
 }
 
-function statusChipStyle(status: string) {
-  if (status === 'CONNECTED') {
-    return {
-      backgroundColor: 'rgba(46, 125, 50, 0.16)',
-      color: '#66bb6a',
-      fontWeight: 600,
-    };
-  }
-  if (status === 'NOT_CONFIGURED') {
-    return {
-      backgroundColor: 'rgba(120, 120, 120, 0.16)',
-      color: '#bdbdbd',
-      fontWeight: 600,
-    };
-  }
-  if (status === 'UNAVAILABLE') {
-    return {
-      backgroundColor: 'rgba(237, 108, 2, 0.18)',
-      color: '#ffa726',
-      fontWeight: 600,
-    };
-  }
-  return {
-    backgroundColor: 'rgba(211, 47, 47, 0.18)',
-    color: '#ef5350',
-    fontWeight: 600,
-  };
+function resolveStatusIntent(status: string): Intent {
+  if (status === 'CONNECTED') return Intent.SUCCESS;
+  if (status === 'NOT_CONFIGURED') return Intent.NONE;
+  if (status === 'UNAVAILABLE') return Intent.WARNING;
+  return Intent.DANGER;
 }
 
-function issueCategoryChipStyle(category: string) {
-  if (category === 'Done') {
-    return {
-      backgroundColor: 'rgba(46, 125, 50, 0.16)',
-      color: '#66bb6a',
-    };
-  }
-  if (category === 'In Progress') {
-    return {
-      backgroundColor: 'rgba(25, 118, 210, 0.18)',
-      color: '#64b5f6',
-    };
-  }
-  return {
-    backgroundColor: 'rgba(120, 120, 120, 0.16)',
-    color: '#bdbdbd',
-  };
+function resolveIssueIntent(category: string): Intent {
+  if (category === 'Done') return Intent.SUCCESS;
+  if (category === 'In Progress') return Intent.PRIMARY;
+  return Intent.NONE;
 }
 
 export const JiraWorklogWidget = () => {
   const connectionsApi = useApi(userConnectionsApiRef);
+  const navigate = useNavigate();
 
   const [days, setDays] = useState<number>(7);
   const [loading, setLoading] = useState<boolean>(true);
@@ -121,7 +78,9 @@ export const JiraWorklogWidget = () => {
     loadStats(days);
   }, [days, loadStats]);
 
-  const isConnected = Boolean(stats?.configured && stats.status === 'CONNECTED');
+  const isConnected = Boolean(
+    stats?.configured && stats.status === 'CONNECTED',
+  );
   const isUnconfigured = !stats || !stats.configured;
   const hasConnectionIssue = Boolean(
     stats?.configured && stats.status !== 'CONNECTED',
@@ -133,7 +92,10 @@ export const JiraWorklogWidget = () => {
   const targetHours = stats?.summary.targetHours ?? 40;
   const loggedPct =
     isConnected && targetHours > 0
-      ? Math.min(100, Math.round((stats!.summary.totalHoursLogged / targetHours) * 100))
+      ? Math.min(
+          100,
+          Math.round((stats!.summary.totalHoursLogged / targetHours) * 100),
+        )
       : 0;
 
   const totalAssigned = stats?.summary.assignedTotal ?? 0;
@@ -141,17 +103,17 @@ export const JiraWorklogWidget = () => {
     {
       label: 'In Progress',
       count: isConnected ? stats!.summary.inProgressCount : null,
-      color: '#42a5f5',
+      intent: Intent.PRIMARY,
     },
     {
       label: 'To Do',
       count: isConnected ? stats!.summary.toDoCount : null,
-      color: '#9e9e9e',
+      intent: Intent.NONE,
     },
     {
       label: `Done (${days}d)`,
       count: isConnected ? stats!.summary.doneInWindowCount : null,
-      color: '#66bb6a',
+      intent: Intent.SUCCESS,
     },
   ];
 
@@ -176,261 +138,188 @@ export const JiraWorklogWidget = () => {
     {
       label: 'Assigned Issues',
       value: isConnected ? String(stats!.summary.assignedTotal) : '—',
-      sub: isConnected ? `${stats!.summary.doneInWindowCount} completed (${days}d)` : '—',
+      sub: isConnected
+        ? `${stats!.summary.doneInWindowCount} completed (${days}d)`
+        : '—',
     },
   ];
 
-  return (
-    <Box display="flex" flexDirection="column" style={{ gap: 16 }}>
-      {/* Top Toolbar */}
-      <Box
-        display="flex"
-        alignItems="center"
-        justifyContent="space-between"
-        flexWrap="wrap"
-        style={{ gap: 8 }}
-      >
-        <Box display="flex" alignItems="center" style={{ gap: 10 }}>
-          <Chip
-            size="small"
-            label={
-              stats?.status === 'CONNECTED'
-                ? 'CONNECTED'
-                : stats?.status ?? 'NOT_CONFIGURED'
-            }
-            style={statusChipStyle(stats?.status ?? 'NOT_CONFIGURED')}
-          />
-          {stats?.accountName ? (
-            <Typography variant="body2" color="textSecondary">
-              {stats.accountName}
-              {stats.baseUrl ? ` · ${stats.baseUrl}` : ''}
-            </Typography>
-          ) : (
-            <Typography variant="body2" color="textSecondary">
-              Personal Jira worklog hours, daily activity, and assigned issues
-            </Typography>
-          )}
-        </Box>
+  const statusText =
+    stats?.status === 'CONNECTED'
+      ? 'CONNECTED'
+      : stats?.status ?? 'NOT_CONFIGURED';
 
-        <Box display="flex" alignItems="center" style={{ gap: 6 }}>
-          {WINDOW_OPTIONS.map(opt => (
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 8,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Tag minimal intent={resolveStatusIntent(statusText)}>
+            JIRA: {statusText}
+          </Tag>
+          <span className="idp-page-subtitle">
+            {stats?.accountName
+              ? `${stats.accountName}${stats.baseUrl ? ` · ${stats.baseUrl}` : ''}`
+              : 'Personal Jira worklog hours, daily activity, and assigned issues'}
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <SegmentedControl
+            size="small"
+            value={String(days)}
+            options={[
+              { label: '7d', value: '7' },
+              { label: '14d', value: '14' },
+              { label: '30d', value: '30' },
+            ]}
+            onValueChange={val => setDays(Number(val))}
+          />
+          <Tooltip content="Refresh Jira worklog & stats">
             <Button
-              key={opt}
               size="small"
-              variant={days === opt ? 'contained' : 'outlined'}
-              color={days === opt ? 'primary' : 'default'}
-              style={{ minWidth: 44, padding: '2px 10px' }}
-              onClick={() => setDays(opt)}
+              variant="outlined"
+              icon="refresh"
+              aria-label="Refresh Jira worklog stats"
               disabled={loading}
-            >
-              {opt}d
-            </Button>
-          ))}
-          <Tooltip title="Refresh Jira worklog & stats">
-            <span>
-              <IconButton
-                size="small"
-                aria-label="Refresh Jira worklog stats"
-                onClick={() => loadStats(days)}
-                disabled={loading}
-              >
-                <RefreshIcon fontSize="small" />
-              </IconButton>
-            </span>
+              onClick={() => loadStats(days)}
+            />
           </Tooltip>
           {isConnected && (
             <Button
               size="small"
               variant="outlined"
-              component={RouterLink}
-              to="/connections?provider=jira"
+              icon="key"
+              onClick={() => navigate('/connections?provider=jira')}
             >
               Manage Key
             </Button>
           )}
-        </Box>
-      </Box>
+        </div>
+      </div>
 
-      {loading && <LinearProgress />}
+      {loading && <ProgressBar intent="primary" />}
 
       {requestError && (
-        <Paper
-          variant="outlined"
-          style={{
-            padding: 12,
-            borderColor: 'rgba(211, 47, 47, 0.45)',
-            backgroundColor: 'rgba(211, 47, 47, 0.06)',
-          }}
-        >
-          <Typography variant="body2" color="error">
-            Failed to load Jira stats: {requestError}
-          </Typography>
-        </Paper>
+        <Callout intent="danger" icon="error">
+          Failed to load Jira stats: {requestError}
+        </Callout>
       )}
 
-      {/* CTA Banner when API key is not configured or needs attention */}
       {isUnconfigured && !loading && (
-        <Paper
-          variant="outlined"
-          style={{
-            padding: 16,
-            borderStyle: 'dashed',
-            borderColor: 'rgba(100, 181, 246, 0.5)',
-            backgroundColor: 'rgba(25, 118, 210, 0.08)',
-          }}
+        <Callout
+          intent="primary"
+          icon="key"
+          title="Configure your Jira API key to load personal worklogs & stats"
         >
-          <Box
-            display="flex"
-            alignItems="center"
-            justifyContent="space-between"
-            flexWrap="wrap"
-            style={{ gap: 12 }}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
+            }}
           >
-            <Box
-              display="flex"
-              alignItems="flex-start"
-              style={{ gap: 12, flex: 1, minWidth: 260 }}
-            >
-              <VpnKeyIcon color="primary" style={{ marginTop: 2 }} />
-              <Box>
-                <Typography variant="subtitle1" style={{ fontWeight: 600 }}>
-                  Configure your Jira API key to load personal worklogs &amp; stats
-                </Typography>
-                <Typography variant="body2" color="textSecondary">
-                  Add your personal Jira token in Connections. Credentials are
-                  encrypted per user (AES-256-GCM) and never shared.
-                </Typography>
-              </Box>
-            </Box>
-
+            <span>
+              Add your personal Jira token in Connections. Credentials are
+              encrypted per user (AES-256-GCM) and never shared.
+            </span>
             <Button
-              variant="contained"
-              color="primary"
-              component={RouterLink}
-              to="/connections?provider=jira"
-              startIcon={<VpnKeyIcon />}
+              size="small"
+              intent="primary"
+              icon="key"
+              onClick={() => navigate('/connections?provider=jira')}
             >
               Configure Jira API Key
             </Button>
-          </Box>
-        </Paper>
+          </div>
+        </Callout>
       )}
 
       {hasConnectionIssue && !loading && (
-        <Paper
-          variant="outlined"
-          style={{
-            padding: 16,
-            borderColor: 'rgba(237, 108, 2, 0.5)',
-            backgroundColor: 'rgba(237, 108, 2, 0.08)',
-          }}
+        <Callout
+          intent="warning"
+          icon="warning-sign"
+          title={`Jira connection needs attention (${stats?.status})`}
         >
-          <Box
-            display="flex"
-            alignItems="center"
-            justifyContent="space-between"
-            flexWrap="wrap"
-            style={{ gap: 12 }}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
+            }}
           >
-            <Box
-              display="flex"
-              alignItems="flex-start"
-              style={{ gap: 10, flex: 1, minWidth: 260 }}
-            >
-              <WarningIcon style={{ color: '#ffa726', marginTop: 2 }} />
-              <Box>
-                <Typography variant="subtitle1" style={{ fontWeight: 600 }}>
-                  Jira connection needs attention ({stats?.status})
-                </Typography>
-                <Typography variant="body2" color="textSecondary">
-                  {stats?.error ??
-                    'Unable to fetch Jira worklogs with the saved credential.'}
-                </Typography>
-              </Box>
-            </Box>
-            <Box display="flex" style={{ gap: 8 }}>
-              <Button variant="outlined" onClick={() => loadStats(days)}>
+            <span>
+              {stats?.error ??
+                'Unable to fetch Jira worklogs with the saved credential.'}
+            </span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => loadStats(days)}
+              >
                 Retry
               </Button>
               <Button
-                variant="contained"
-                color="primary"
-                component={RouterLink}
-                to="/connections?provider=jira"
+                size="small"
+                intent="primary"
+                onClick={() => navigate('/connections?provider=jira')}
               >
                 Update Jira Key
               </Button>
-            </Box>
-          </Box>
-        </Paper>
+            </div>
+          </div>
+        </Callout>
       )}
 
-      {/* KPI Summary Tiles */}
-      <Grid container spacing={2}>
+      <div className="idp-kpi-grid">
         {statTiles.map(tile => (
-          <Grid item xs={6} md={3} key={tile.label}>
-            <Paper
-              variant="outlined"
-              style={{
-                padding: '14px 16px',
-                height: '100%',
-                opacity: isConnected ? 1 : 0.78,
-              }}
-            >
-              <Typography
-                variant="caption"
-                color="textSecondary"
-                display="block"
-                noWrap
-              >
-                {tile.label}
-              </Typography>
-              <Typography variant="h4" style={{ fontWeight: 700, marginTop: 4 }}>
-                {tile.value}
-              </Typography>
-              <Typography
-                variant="caption"
-                color="textSecondary"
-                display="block"
-                style={{ marginTop: 4 }}
-                noWrap
-              >
-                {tile.sub}
-              </Typography>
-            </Paper>
-          </Grid>
+          <Card key={tile.label} className="idp-kpi-card">
+            <div className="idp-kpi-label">{tile.label}</div>
+            <div className="idp-kpi-value">{tile.value}</div>
+            <div className="idp-kpi-sub">{tile.sub}</div>
+          </Card>
         ))}
-      </Grid>
+      </div>
 
-      {/* Middle Row: Daily Worklog Chart + Workload Breakdown */}
-      <Grid container spacing={2}>
-        <Grid item xs={12} md={8}>
-          <Paper variant="outlined" style={{ padding: 16, height: '100%' }}>
-            <Box
-              display="flex"
-              justifyContent="space-between"
-              alignItems="center"
-              mb={1.5}
-            >
-              <Typography variant="subtitle2" style={{ fontWeight: 600 }}>
-                Daily Worklog Hours (Last {days} days)
-              </Typography>
-              <Typography variant="caption" color="textSecondary">
-                {isConnected
-                  ? `${stats!.summary.totalHoursLogged}h / ${targetHours}h target`
-                  : '—'}
-              </Typography>
-            </Box>
-
-            <Box
-              display="flex"
-              alignItems="flex-end"
-              justifyContent="space-between"
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+          gap: 12,
+        }}
+      >
+        <Section
+          compact
+          title={`Daily Worklog Hours (Last ${days} days)`}
+          rightElement={
+            <span className="idp-mono" style={{ color: 'var(--idp-fg-muted)' }}>
+              {isConnected
+                ? `${stats!.summary.totalHoursLogged}h / ${targetHours}h target`
+                : '—'}
+            </span>
+          }
+        >
+          <SectionCard padded>
+            <div
               style={{
-                height: 150,
-                gap: dailyHours.length > 14 ? 3 : 8,
-                paddingTop: 12,
-                borderBottom: '1px dashed rgba(128,128,128,0.35)',
+                display: 'flex',
+                alignItems: 'flex-end',
+                justifyContent: 'space-between',
+                height: 126,
+                gap: dailyHours.length > 14 ? 3 : 6,
+                borderBottom: '1px dashed var(--idp-border-strong)',
               }}
             >
               {dailyHours.map(point => {
@@ -441,49 +330,52 @@ export const JiraWorklogWidget = () => {
                 return (
                   <Tooltip
                     key={point.date}
-                    title={
+                    content={
                       isConnected
                         ? `${point.date}: ${point.hours}h (${point.entries} log${point.entries === 1 ? '' : 's'})`
                         : `${point.date}: —`
                     }
                   >
-                    <Box
-                      display="flex"
-                      flexDirection="column"
-                      alignItems="center"
-                      justifyContent="flex-end"
-                      style={{ flex: 1, height: '100%' }}
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'flex-end',
+                        flex: 1,
+                        height: '100%',
+                      }}
                     >
-                      {isConnected && point.hours > 0 && dailyHours.length <= 14 && (
-                        <Typography
-                          variant="caption"
-                          style={{ fontSize: 11, lineHeight: 1.2, marginBottom: 4 }}
-                        >
-                          {point.hours}h
-                        </Typography>
-                      )}
-                      <Box
+                      {isConnected &&
+                        point.hours > 0 &&
+                        dailyHours.length <= 14 && (
+                          <span style={{ fontSize: 10, marginBottom: 3 }}>
+                            {point.hours}h
+                          </span>
+                        )}
+                      <div
                         style={{
                           width: '100%',
-                          maxWidth: 36,
-                          height: pct > 0 ? `${pct}%` : 5,
-                          borderRadius: '4px 4px 0 0',
-                          backgroundColor:
-                            pct > 0 ? '#42a5f5' : 'rgba(128, 128, 128, 0.22)',
-                          transition: 'height 200ms ease',
+                          maxWidth: 28,
+                          height: pct > 0 ? `${pct}%` : 4,
+                          borderRadius: '2px 2px 0 0',
+                          background:
+                            pct > 0
+                              ? 'var(--idp-accent)'
+                              : 'var(--idp-bg-subtle)',
                         }}
                       />
-                    </Box>
+                    </div>
                   </Tooltip>
                 );
               })}
-            </Box>
-
-            <Box
-              display="flex"
-              justifyContent="space-between"
-              mt={1}
-              style={{ gap: dailyHours.length > 14 ? 3 : 8 }}
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                marginTop: 6,
+              }}
             >
               {dailyHours.map((point, idx) => {
                 const showLabel =
@@ -492,254 +384,252 @@ export const JiraWorklogWidget = () => {
                   idx % 5 === 0 ||
                   idx === dailyHours.length - 1;
                 return (
-                  <Typography
+                  <span
                     key={point.date}
-                    variant="caption"
-                    color="textSecondary"
-                    align="center"
-                    style={{ flex: 1, fontSize: 11 }}
+                    style={{
+                      flex: 1,
+                      textAlign: 'center',
+                      fontSize: 10.5,
+                      color: 'var(--idp-fg-muted)',
+                    }}
                   >
                     {showLabel ? point.label : ''}
-                  </Typography>
+                  </span>
                 );
               })}
-            </Box>
-          </Paper>
-        </Grid>
+            </div>
+          </SectionCard>
+        </Section>
 
-        <Grid item xs={12} md={4}>
-          <Paper
-            variant="outlined"
-            style={{
-              padding: 16,
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              gap: 14,
-            }}
-          >
-            <Box>
-              <Typography variant="subtitle2" style={{ fontWeight: 600 }} gutterBottom>
-                Capacity &amp; Issue Breakdown
-              </Typography>
-              <Box mt={1.5}>
-                <Box display="flex" justifyContent="space-between" mb={0.5}>
-                  <Typography variant="caption" color="textSecondary">
-                    Logged vs Target ({targetHours}h)
-                  </Typography>
-                  <Typography variant="caption" style={{ fontWeight: 600 }}>
-                    {isConnected ? `${loggedPct}%` : '—'}
-                  </Typography>
-                </Box>
-                <LinearProgress
-                  variant="determinate"
-                  value={loggedPct}
-                  style={{ height: 8, borderRadius: 4 }}
-                />
-              </Box>
-            </Box>
+        <Section compact title="Capacity & Issue Breakdown">
+          <SectionCard padded>
+            <div style={{ marginBottom: 14 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: 12,
+                  marginBottom: 4,
+                }}
+              >
+                <span style={{ color: 'var(--idp-fg-secondary)' }}>
+                  Logged vs Target ({targetHours}h)
+                </span>
+                <strong>{isConnected ? `${loggedPct}%` : '—'}</strong>
+              </div>
+              <ProgressBar
+                intent="primary"
+                stripes={false}
+                animate={false}
+                value={loggedPct / 100}
+              />
+            </div>
 
-            <Box display="flex" flexDirection="column" style={{ gap: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {breakdownRows.map(row => {
-                const pct =
+                const ratio =
                   isConnected && totalAssigned > 0 && row.count !== null
-                    ? Math.round((row.count / totalAssigned) * 100)
+                    ? row.count / totalAssigned
                     : 0;
                 return (
-                  <Box key={row.label}>
-                    <Box display="flex" justifyContent="space-between" mb={0.5}>
-                      <Typography variant="caption" color="textSecondary">
-                        {row.label}
-                      </Typography>
-                      <Typography variant="caption" style={{ fontWeight: 600 }}>
-                        {row.count !== null ? row.count : '—'}
-                      </Typography>
-                    </Box>
-                    <Box
+                  <div key={row.label}>
+                    <div
                       style={{
-                        height: 6,
-                        borderRadius: 3,
-                        backgroundColor: 'rgba(128,128,128,0.18)',
-                        overflow: 'hidden',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        fontSize: 12,
+                        marginBottom: 3,
                       }}
                     >
-                      <Box
-                        style={{
-                          width: `${pct}%`,
-                          height: '100%',
-                          backgroundColor: row.color,
-                          transition: 'width 200ms ease',
-                        }}
-                      />
-                    </Box>
-                  </Box>
+                      <span style={{ color: 'var(--idp-fg-secondary)' }}>
+                        {row.label}
+                      </span>
+                      <strong>{row.count !== null ? row.count : '—'}</strong>
+                    </div>
+                    <ProgressBar
+                      intent={row.intent}
+                      stripes={false}
+                      animate={false}
+                      value={ratio}
+                    />
+                  </div>
                 );
               })}
-            </Box>
-          </Paper>
-        </Grid>
-      </Grid>
+            </div>
+          </SectionCard>
+        </Section>
+      </div>
 
-      {/* Bottom Row: Recent Worklogs & Assigned Issues Tables */}
-      <Grid container spacing={2}>
-        <Grid item xs={12} md={6} style={{ minWidth: 0 }}>
-          <Paper variant="outlined" style={{ padding: 16, height: '100%', overflow: 'hidden' }}>
-            <Box
-              display="flex"
-              justifyContent="space-between"
-              alignItems="center"
-              mb={1}
-            >
-              <Typography variant="subtitle2" style={{ fontWeight: 600 }}>
-                Recent Worklogs
-              </Typography>
-              <Typography variant="caption" color="textSecondary">
-                {isConnected ? `${stats!.recentWorklogs.length} entries` : '—'}
-              </Typography>
-            </Box>
-
-            <Box style={{ overflowX: 'auto' }}>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Issue</TableCell>
-                  <TableCell>Summary</TableCell>
-                  <TableCell align="right">Logged</TableCell>
-                  <TableCell align="right">Date</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+          gap: 12,
+        }}
+      >
+        <Section
+          compact
+          title="Recent Worklogs"
+          rightElement={
+            <Tag minimal>
+              {isConnected ? `${stats!.recentWorklogs.length}` : '0'}
+            </Tag>
+          }
+        >
+          <div className="idp-table-wrap" style={{ border: 0 }}>
+            <HTMLTable compact striped>
+              <thead>
+                <tr>
+                  <th>Issue</th>
+                  <th>Summary</th>
+                  <th style={{ textAlign: 'right' }}>Logged</th>
+                  <th style={{ textAlign: 'right' }}>Date</th>
+                </tr>
+              </thead>
+              <tbody>
                 {isConnected && stats!.recentWorklogs.length > 0 ? (
                   stats!.recentWorklogs.slice(0, 8).map((entry, idx) => (
-                    <TableRow key={`${entry.issueKey}-${entry.started}-${idx}`}>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        <Box display="flex" alignItems="center" style={{ gap: 4 }}>
-                          <Link to={entry.issueUrl}>
-                            <strong>{entry.issueKey}</strong>
-                          </Link>
-                          <OpenInNewIcon style={{ fontSize: 12, opacity: 0.6 }} />
-                        </Box>
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" noWrap style={{ maxWidth: 260 }}>
-                          {entry.issueSummary}
-                        </Typography>
-                        {entry.comment && (
-                          <Typography
-                            variant="caption"
-                            color="textSecondary"
-                            noWrap
-                            display="block"
-                            style={{ maxWidth: 260 }}
-                          >
-                            {entry.comment}
-                          </Typography>
-                        )}
-                      </TableCell>
-                      <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
-                        <Chip
-                          size="small"
-                          label={`${entry.timeSpentHours}h`}
-                          color="primary"
-                          variant="outlined"
-                        />
-                      </TableCell>
-                      <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
-                        <Typography variant="caption" color="textSecondary">
-                          {new Date(entry.started).toLocaleDateString()}
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
+                    <tr key={`${entry.issueKey}-${entry.started}-${idx}`}>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <a
+                          href={entry.issueUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="idp-link idp-mono"
+                        >
+                          {entry.issueKey}
+                        </a>
+                      </td>
+                      <td
+                        style={{
+                          maxWidth: 240,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {entry.issueSummary}
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <Tag minimal intent="primary">
+                          {entry.timeSpentHours}h
+                        </Tag>
+                      </td>
+                      <td
+                        style={{
+                          textAlign: 'right',
+                          whiteSpace: 'nowrap',
+                          color: 'var(--idp-fg-muted)',
+                        }}
+                      >
+                        {new Date(entry.started).toLocaleDateString()}
+                      </td>
+                    </tr>
                   ))
                 ) : (
-                  <TableRow>
-                    <TableCell colSpan={4} align="center" style={{ padding: '28px 16px' }}>
-                      <Typography variant="body2" color="textSecondary">
-                        {isConnected
-                          ? `No Jira worklogs recorded in the last ${days} days.`
-                          : 'No worklog data — configure your Jira API key to populate.'}
-                      </Typography>
-                    </TableCell>
-                  </TableRow>
+                  <tr>
+                    <td
+                      colSpan={4}
+                      style={{
+                        textAlign: 'center',
+                        padding: 18,
+                        color: 'var(--idp-fg-muted)',
+                      }}
+                    >
+                      {isConnected
+                        ? `No Jira worklogs recorded in the last ${days} days.`
+                        : 'No worklog data — configure your Jira API key to populate.'}
+                    </td>
+                  </tr>
                 )}
-              </TableBody>
-            </Table>
-            </Box>
-          </Paper>
-        </Grid>
+              </tbody>
+            </HTMLTable>
+          </div>
+        </Section>
 
-        <Grid item xs={12} md={6} style={{ minWidth: 0 }}>
-          <Paper variant="outlined" style={{ padding: 16, height: '100%', overflow: 'hidden' }}>
-            <Box
-              display="flex"
-              justifyContent="space-between"
-              alignItems="center"
-              mb={1}
-            >
-              <Typography variant="subtitle2" style={{ fontWeight: 600 }}>
-                Assigned Issues
-              </Typography>
-              <Typography variant="caption" color="textSecondary">
-                {isConnected ? `${stats!.assignedIssues.length} issues` : '—'}
-              </Typography>
-            </Box>
-
-            <Box style={{ overflowX: 'auto' }}>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Issue</TableCell>
-                  <TableCell>Summary</TableCell>
-                  <TableCell>Status</TableCell>
-                  <TableCell align="right">Priority</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
+        <Section
+          compact
+          title="Assigned Issues"
+          rightElement={
+            <Tag minimal>
+              {isConnected ? `${stats!.assignedIssues.length}` : '0'}
+            </Tag>
+          }
+        >
+          <div className="idp-table-wrap" style={{ border: 0 }}>
+            <HTMLTable compact striped>
+              <thead>
+                <tr>
+                  <th>Issue</th>
+                  <th>Summary</th>
+                  <th>Status</th>
+                  <th style={{ textAlign: 'right' }}>Priority</th>
+                </tr>
+              </thead>
+              <tbody>
                 {isConnected && stats!.assignedIssues.length > 0 ? (
                   stats!.assignedIssues.slice(0, 8).map(issue => (
-                    <TableRow key={issue.key}>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        <Link to={issue.url}>
-                          <strong>{issue.key}</strong>
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" noWrap style={{ maxWidth: 260 }}>
-                          {issue.summary}
-                        </Typography>
-                      </TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        <Chip
-                          size="small"
-                          label={issue.status}
-                          style={issueCategoryChipStyle(issue.statusCategory)}
-                        />
-                      </TableCell>
-                      <TableCell align="right" style={{ whiteSpace: 'nowrap' }}>
-                        <Typography variant="caption" color="textSecondary">
-                          {issue.priority}
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
+                    <tr key={issue.key}>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <a
+                          href={issue.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="idp-link idp-mono"
+                        >
+                          {issue.key}
+                        </a>
+                      </td>
+                      <td
+                        style={{
+                          maxWidth: 240,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {issue.summary}
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <Tag
+                          minimal
+                          intent={resolveIssueIntent(issue.statusCategory)}
+                        >
+                          {issue.status}
+                        </Tag>
+                      </td>
+                      <td
+                        style={{
+                          textAlign: 'right',
+                          whiteSpace: 'nowrap',
+                          color: 'var(--idp-fg-muted)',
+                        }}
+                      >
+                        {issue.priority}
+                      </td>
+                    </tr>
                   ))
                 ) : (
-                  <TableRow>
-                    <TableCell colSpan={4} align="center" style={{ padding: '28px 16px' }}>
-                      <Typography variant="body2" color="textSecondary">
-                        {isConnected
-                          ? 'No Jira issues currently assigned to your account.'
-                          : 'No assigned issues — configure your Jira API key to populate.'}
-                      </Typography>
-                    </TableCell>
-                  </TableRow>
+                  <tr>
+                    <td
+                      colSpan={4}
+                      style={{
+                        textAlign: 'center',
+                        padding: 18,
+                        color: 'var(--idp-fg-muted)',
+                      }}
+                    >
+                      {isConnected
+                        ? 'No Jira issues currently assigned to your account.'
+                        : 'No assigned issues — configure your Jira API key to populate.'}
+                    </td>
+                  </tr>
                 )}
-              </TableBody>
-            </Table>
-            </Box>
-          </Paper>
-        </Grid>
-      </Grid>
-    </Box>
+              </tbody>
+            </HTMLTable>
+          </div>
+        </Section>
+      </div>
+    </div>
   );
 };

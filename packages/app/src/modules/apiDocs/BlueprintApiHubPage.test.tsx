@@ -1,5 +1,6 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { BlueprintProvider } from '@blueprintjs/core';
 import { Entity, RELATION_API_PROVIDED_BY } from '@backstage/catalog-model';
 import {
   renderInTestApp,
@@ -10,7 +11,7 @@ import {
   MockStarredEntitiesApi,
   starredEntitiesApiRef,
 } from '@backstage/plugin-catalog-react';
-import { OpenChoreoApiHubPage } from './OpenChoreoApiHubPage';
+import { BlueprintApiHubPage } from './BlueprintApiHubPage';
 
 const MOCK_APIS: Entity[] = [
   {
@@ -66,17 +67,23 @@ const MOCK_SYSTEMS: Entity[] = [
     apiVersion: 'backstage.io/v1alpha1',
     kind: 'System',
     metadata: { name: 'insights' },
-    spec: { domain: 'domain:default/boutique', owner: 'group:default/payment-platform' },
+    spec: {
+      domain: 'domain:default/boutique',
+      owner: 'group:default/payment-platform',
+    },
   },
   {
     apiVersion: 'backstage.io/v1alpha1',
     kind: 'System',
     metadata: { name: 'storefront' },
-    spec: { domain: 'domain:default/boutique', owner: 'group:default/storefront-squad' },
+    spec: {
+      domain: 'domain:default/boutique',
+      owner: 'group:default/storefront-squad',
+    },
   },
 ];
 
-describe('OpenChoreoApiHubPage', () => {
+describe('BlueprintApiHubPage', () => {
   const mockCatalogApi = {
     getEntities: jest.fn().mockImplementation(({ filter }: any) => {
       if (filter?.kind === 'API') {
@@ -86,23 +93,36 @@ describe('OpenChoreoApiHubPage', () => {
     }),
   };
 
-  it('renders OpenChoreo APIs list with filter pills, search, and star toggle', async () => {
+  it('renders Blueprint API Hub table, search filter, and right-hand spec preview Drawer', async () => {
     const starredApi = new MockStarredEntitiesApi();
 
     renderInTestApp(
-      <TestApiProvider
-        apis={[
-          [catalogApiRef, mockCatalogApi],
-          [starredEntitiesApiRef, starredApi],
-        ]}
-      >
-        <OpenChoreoApiHubPage />
-      </TestApiProvider>,
+      <BlueprintProvider>
+        <TestApiProvider
+          apis={[
+            [catalogApiRef, mockCatalogApi],
+            [starredEntitiesApiRef, starredApi],
+          ]}
+        >
+          <BlueprintApiHubPage />
+        </TestApiProvider>
+      </BlueprintProvider>,
     );
 
     expect(await screen.findByText('All APIs (2)')).toBeInTheDocument();
     expect(screen.getByText('insights-api http API')).toBeInTheDocument();
     expect(screen.getByText('checkout grpc API')).toBeInTheDocument();
+
+    // Quick-preview spec in Drawer, then close Drawer
+    await userEvent.click(
+      screen.getByLabelText('Inspect insights-api-http'),
+    );
+    expect(await screen.findByText('Open Full API Spec')).toBeInTheDocument();
+    expect(screen.getByText('openapi: 3.0.0')).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Close'));
+    await waitFor(() => {
+      expect(screen.queryByText('Open Full API Spec')).not.toBeInTheDocument();
+    });
 
     // Filter by search input
     await userEvent.type(screen.getByPlaceholderText('Search'), 'checkout');

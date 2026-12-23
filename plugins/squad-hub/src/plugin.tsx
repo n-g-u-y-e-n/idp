@@ -1,4 +1,4 @@
-import GroupWorkIcon from '@material-ui/icons/GroupWork';
+import { Icon } from '@blueprintjs/core';
 import {
   createFrontendPlugin,
   createRouteRef,
@@ -11,7 +11,7 @@ const squadHubPage = PageBlueprint.make({
   params: {
     path: '/squads',
     title: 'Squad Hub',
-    icon: <GroupWorkIcon />,
+    icon: <Icon icon="people" />,
     routeRef: squadHubRouteRef,
     loader: () => import('./SquadHubPage').then(m => <m.SquadHubPage />),
   },

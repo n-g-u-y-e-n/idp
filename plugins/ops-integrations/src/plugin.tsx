@@ -1,5 +1,4 @@
-import BuildIcon from '@material-ui/icons/Build';
-import SecurityIcon from '@material-ui/icons/Security';
+import { Icon } from '@blueprintjs/core';
 import {
   ApiBlueprint,
   createFrontendPlugin,
@@ -30,7 +29,7 @@ const opsPage = PageBlueprint.make({
   params: {
     path: '/operations',
     title: 'Operations',
-    icon: <BuildIcon />,
+    icon: <Icon icon="pulse" />,
     routeRef: operationsRouteRef,
     loader: () =>
       import('./OperationsHubPage').then(m => <m.OperationsHubPage />),
@@ -42,10 +41,9 @@ const defectDojoPage = PageBlueprint.make({
   params: {
     path: '/tools/defectdojo',
     title: 'DefectDojo',
-    icon: <SecurityIcon />,
+    icon: <Icon icon="warning-sign" />,
     routeRef: defectDojoRouteRef,
-    loader: () =>
-      import('./DefectDojoPage').then(m => <m.DefectDojoPage />),
+    loader: () => import('./DefectDojoPage').then(m => <m.DefectDojoPage />),
   },
 });
 

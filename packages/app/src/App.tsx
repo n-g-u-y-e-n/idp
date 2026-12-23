@@ -17,15 +17,15 @@ import { argocdModule } from './modules/argocd';
 import { vaultModule } from './modules/vault';
 import { grafanaModule } from './modules/grafana';
 import { themeModule } from './modules/theme';
-import { openChoreoCatalogModule } from './modules/catalog';
-import { openChoreoApiDocsModule } from './modules/apiDocs';
+import { blueprintCatalogModule } from './modules/catalog';
+import { blueprintApiDocsModule } from './modules/apiDocs';
 
 export default createApp({
   features: [
     themeModule,
     catalogPlugin,
-    openChoreoCatalogModule,
-    openChoreoApiDocsModule,
+    blueprintCatalogModule,
+    blueprintApiDocsModule,
     jenkinsPlugin,
     vaultPlugin,
     grafanaPlugin,

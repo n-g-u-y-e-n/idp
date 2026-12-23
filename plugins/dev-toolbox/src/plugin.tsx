@@ -1,4 +1,4 @@
-import CodeIcon from '@material-ui/icons/Code';
+import { Icon } from '@blueprintjs/core';
 import {
   createFrontendPlugin,
   createRouteRef,
@@ -11,10 +11,9 @@ const toolboxPage = PageBlueprint.make({
   params: {
     path: '/toolbox',
     title: 'Dev Toolbox',
-    icon: <CodeIcon />,
+    icon: <Icon icon="wrench" />,
     routeRef: toolboxRouteRef,
-    loader: () =>
-      import('./DevToolboxPage').then(m => <m.DevToolboxPage />),
+    loader: () => import('./DevToolboxPage').then(m => <m.DevToolboxPage />),
   },
 });
 

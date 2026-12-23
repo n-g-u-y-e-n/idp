@@ -1,52 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import {
-  Box,
   Button,
+  ButtonGroup,
+  Callout,
   Card,
-  CardContent,
-  Chip,
   Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControl,
-  FormControlLabel,
-  Grid,
-  IconButton,
-  InputLabel,
-  makeStyles,
-  MenuItem,
-  Paper,
-  Select,
+  DialogBody,
+  DialogFooter,
+  Divider,
+  Drawer,
+  FormGroup,
+  HTMLSelect,
+  HTMLTable,
+  InputGroup,
+  Intent,
+  Pre,
+  ProgressBar,
+  Section,
+  SectionCard,
   Switch,
   Tab,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   Tabs,
-  TextField,
-  Typography,
-} from '@material-ui/core';
-import AddIcon from '@material-ui/icons/Add';
-import AssignmentTurnedInIcon from '@material-ui/icons/AssignmentTurnedIn';
-import DeleteOutlineIcon from '@material-ui/icons/DeleteOutline';
-import EditIcon from '@material-ui/icons/Edit';
-import PlayArrowIcon from '@material-ui/icons/PlayArrow';
-import RefreshIcon from '@material-ui/icons/Refresh';
-import SaveIcon from '@material-ui/icons/Save';
-import SecurityIcon from '@material-ui/icons/Security';
+  Tag,
+  Tree,
+  TreeNodeInfo,
+} from '@blueprintjs/core';
 import { Entity } from '@backstage/catalog-model';
-import {
-  Content,
-  Header,
-  HeaderLabel,
-  Page,
-  Progress,
-} from '@backstage/core-components';
 import { useApi } from '@backstage/frontend-plugin-api';
 import { catalogApiRef } from '@backstage/plugin-catalog-react';
 import { createPermission } from '@backstage/plugin-permission-common';
@@ -90,105 +70,45 @@ const migrationExecPerm = createPermission({
 const TAB_KEYS = ['org', 'ownership', 'rbac', 'audit'] as const;
 type GovernanceTabKey = (typeof TAB_KEYS)[number];
 
-const useStyles = makeStyles(theme => ({
-  kpiCard: {
-    borderRadius: 10,
-    border: `1px solid ${theme.palette.divider}`,
-    backgroundColor: theme.palette.background.paper,
-    height: '100%',
-  },
-  sectionCard: {
-    borderRadius: 10,
-    border: `1px solid ${theme.palette.divider}`,
-    backgroundColor: theme.palette.background.paper,
-    padding: 18,
-    marginBottom: 18,
-  },
-  unitRowSelected: {
-    backgroundColor: '#EEF2FF',
-  },
-  effectGroup: {
-    display: 'inline-flex',
-    gap: 4,
-    flexWrap: 'wrap',
-  },
-  effectBtn: {
-    borderRadius: 999,
-    padding: '2px 10px',
-    fontSize: '0.74rem',
-    fontWeight: 600,
-    minWidth: 0,
-    textTransform: 'none',
-    border: `1px solid ${theme.palette.divider}`,
-  },
-  effectAllow: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#10B981',
-    color: '#047857',
-  },
-  effectConditional: {
-    backgroundColor: '#EEF2FF',
-    borderColor: '#4F46E5',
-    color: '#4338CA',
-  },
-  effectDeny: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#EF4444',
-    color: '#B91C1C',
-  },
-  effectInherit: {
-    backgroundColor: theme.palette.background.paper,
-    color: theme.palette.text.secondary,
-  },
-  guardrailBanner: {
-    padding: '10px 14px',
-    borderRadius: 8,
-    border: '1px solid #C7D2FE',
-    backgroundColor: '#EEF2FF',
-    color: '#312E81',
-    marginBottom: 14,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    fontSize: '0.82rem',
-  },
-}));
-
 export const OrgGovernancePage = () => {
-  const classes = useStyles();
   const governanceApi = useApi(orgGovernanceApiRef);
   const catalogApi = useApi(catalogApiRef);
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const canWriteOrg = usePermission({ permission: orgWritePerm }).allowed;
-  const canWriteOwnership = usePermission({
+  const { allowed: canWriteOrg } = usePermission({ permission: orgWritePerm });
+  const { allowed: canWriteOwnership } = usePermission({
     permission: ownershipWritePerm,
-  }).allowed;
-  const canWriteRbac = usePermission({ permission: rbacWritePerm }).allowed;
-  const canRunMigration = usePermission({
+  });
+  const { allowed: canWriteRbac } = usePermission({
+    permission: rbacWritePerm,
+  });
+  const { allowed: canExecMigration } = usePermission({
     permission: migrationExecPerm,
-  }).allowed;
+  });
 
-  const initialTabKey = (searchParams.get('tab') ?? 'org') as GovernanceTabKey;
-  const initialTabIndex = Math.max(0, TAB_KEYS.indexOf(initialTabKey));
-  const [tabIndex, setTabIndex] = useState<number>(initialTabIndex);
+  const initialTab = useMemo<GovernanceTabKey>(() => {
+    const raw = searchParams.get('tab');
+    if (raw && (TAB_KEYS as readonly string[]).includes(raw)) {
+      return raw as GovernanceTabKey;
+    }
+    return 'org';
+  }, [searchParams]);
+
+  const [activeTab, setActiveTab] = useState<GovernanceTabKey>(initialTab);
 
   useEffect(() => {
-    const paramKey = (searchParams.get('tab') ?? 'org') as GovernanceTabKey;
-    const idx = TAB_KEYS.indexOf(paramKey);
-    if (idx >= 0 && idx !== tabIndex) {
-      setTabIndex(idx);
+    const raw = searchParams.get('tab');
+    if (
+      raw &&
+      (TAB_KEYS as readonly string[]).includes(raw) &&
+      raw !== activeTab
+    ) {
+      setActiveTab(raw as GovernanceTabKey);
     }
-  }, [searchParams, tabIndex]);
-
-  const handleTabChange = (_e: unknown, nextIdx: number) => {
-    setTabIndex(nextIdx);
-    const next = new URLSearchParams(searchParams);
-    next.set('tab', TAB_KEYS[nextIdx] ?? 'org');
-    setSearchParams(next, { replace: true });
-  };
+  }, [searchParams, activeTab]);
 
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -199,65 +119,80 @@ export const OrgGovernancePage = () => {
   const [domains, setDomains] = useState<ArchDomainRecord[]>([]);
   const [systems, setSystems] = useState<ArchSystemRecord[]>([]);
   const [rules, setRules] = useState<OwnershipRuleRecord[]>([]);
-  const [unclaimedEntities, setUnclaimedEntities] = useState<Entity[]>([]);
+  const [unmatchedEntities, setUnmatchedEntities] = useState<Entity[]>([]);
   const [rbacMatrix, setRbacMatrix] = useState<RbacMatrixSnapshot | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEventRecord[]>([]);
   const [migrationRuns, setMigrationRuns] = useState<LegacyMigrationSummary[]>(
     [],
   );
 
-  // Selected state across tabs
+  // Org & Squads state
   const [selectedUnitSlug, setSelectedUnitSlug] = useState<string>('');
-  const [selectedRoleSlug, setSelectedRoleSlug] = useState<string>('');
-
-  // Tab 0 forms: Create Org Unit, Add Member, Edit User
-  const [newUnitSlug, setNewUnitSlug] = useState('');
-  const [newUnitTitle, setNewUnitTitle] = useState('');
-  const [newUnitType, setNewUnitType] = useState<OrgUnitType>('squad');
-  const [newUnitParent, setNewUnitParent] = useState('');
-  const [newUnitDomain, setNewUnitDomain] = useState('');
-  const [newUnitGitlab, setNewUnitGitlab] = useState('');
-  const [newUnitJira, setNewUnitJira] = useState('');
-
-  const [memberUserSlug, setMemberUserSlug] = useState('');
-  const [memberRole, setMemberRole] = useState<OrgMemberRole>('member');
-
+  const [expandedSlugs, setExpandedSlugs] = useState<Set<string>>(new Set());
+  const [unitDialogOpen, setUnitDialogOpen] = useState(false);
+  const [unitDraft, setUnitDraft] = useState<{
+    slug: string;
+    title: string;
+    unitType: OrgUnitType;
+    parentSlug: string;
+    defaultDomainSlug: string;
+    gitlabGroupPath: string;
+    jiraProjectKey: string;
+  }>({
+    slug: '',
+    title: '',
+    unitType: 'squad',
+    parentSlug: '',
+    defaultDomainSlug: '',
+    gitlabGroupPath: '',
+    jiraProjectKey: '',
+  });
+  const [newMemberUserSlug, setNewMemberUserSlug] = useState('');
+  const [newMemberRole, setNewMemberRole] = useState<OrgMemberRole>('member');
+  const [userSearch, setUserSearch] = useState('');
   const [editingUser, setEditingUser] = useState<OrgUserRecord | null>(null);
-  const [editUserGitlab, setEditUserGitlab] = useState('');
-  const [editUserEmail, setEditUserEmail] = useState('');
-  const [editUserEnabled, setEditUserEnabled] = useState(true);
-  const [migrating, setMigrating] = useState(false);
+  const [userGitlabHandle, setUserGitlabHandle] = useState('');
+  const [userEnabled, setUserEnabled] = useState(true);
 
-  // Tab 1 forms: Create Rule, Claim Unclaimed Component
-  const [ruleMatchType, setRuleMatchType] =
-    useState<OwnershipMatchType>('gitlab_path_glob');
-  const [rulePattern, setRulePattern] = useState('');
-  const [ruleOwnerSlug, setRuleOwnerSlug] = useState('');
-  const [ruleSystemSlug, setRuleSystemSlug] = useState('');
-  const [ruleContributors, setRuleContributors] = useState('');
-  const [rulePriority, setRulePriority] = useState(50);
+  // Ownership & Triage state
+  const [ruleDialogOpen, setRuleDialogOpen] = useState(false);
+  const [ruleDraft, setRuleDraft] = useState<{
+    matchType: OwnershipMatchType;
+    pattern: string;
+    ownerUnitSlug: string;
+    systemSlug: string;
+    contributorRefsText: string;
+    priority: number;
+  }>({
+    matchType: 'gitlab_path_glob',
+    pattern: '',
+    ownerUnitSlug: '',
+    systemSlug: '',
+    contributorRefsText: '',
+    priority: 100,
+  });
+  const [claimTargetName, setClaimTargetName] = useState<string | null>(null);
+  const [claimOwnerUnit, setClaimOwnerUnit] = useState<string>('');
+  const [claimSystemSlug, setClaimSystemSlug] = useState<string>('');
 
-  const [claimTargetEntity, setClaimTargetEntity] = useState<Entity | null>(
-    null,
-  );
-  const [claimSquadSlug, setClaimSquadSlug] = useState('');
-  const [claimSystemSlug, setClaimSystemSlug] = useState('');
-
-  // Tab 2 forms: RBAC Role Creator, Subject Binding, Draft Policy Map
-  const [newRoleTitle, setNewRoleTitle] = useState('');
-  const [newRoleDescription, setNewRoleDescription] = useState('');
-  const [newSubjectRef, setNewSubjectRef] = useState('');
-  const [permissionSearch, setPermissionSearch] = useState('');
+  // RBAC state
+  const [selectedRoleSlug, setSelectedRoleSlug] = useState<string>('developer');
   const [draftPolicies, setDraftPolicies] = useState<
     Record<string, RbacPolicyEffect | 'inherit'>
   >({});
   const [policiesDirty, setPoliciesDirty] = useState(false);
-  const [savingPolicies, setSavingPolicies] = useState(false);
+  const [newRoleTitle, setNewRoleTitle] = useState('');
+  const [newRoleDescription, setNewRoleDescription] = useState('');
+  const [roleDialogOpen, setRoleDialogOpen] = useState(false);
+  const [newSubjectRef, setNewSubjectRef] = useState('');
+  const [permPluginFilter, setPermPluginFilter] = useState('all');
 
-  // Tab 3 filters: Audit Logs
+  // Audit state
   const [auditActorFilter, setAuditActorFilter] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState('');
   const [auditResultFilter, setAuditResultFilter] = useState('all');
+  const [previewAuditEvent, setPreviewAuditEvent] =
+    useState<AuditEventRecord | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -271,10 +206,10 @@ export const OrgGovernancePage = () => {
         domRes,
         sysRes,
         rulesRes,
-        catRes,
         matrixRes,
         auditRes,
         migRes,
+        catRes,
       ] = await Promise.all([
         governanceApi.getSummary(),
         governanceApi.listOrgUnits(),
@@ -283,12 +218,14 @@ export const OrgGovernancePage = () => {
         governanceApi.listDomains(),
         governanceApi.listSystems(),
         governanceApi.listOwnershipRules(),
+        governanceApi.getRbacMatrix(),
+        governanceApi.listAuditEvents({ limit: 150 }),
+        governanceApi
+          .listMigrationRuns()
+          .catch(() => [] as LegacyMigrationSummary[]),
         catalogApi
           .getEntities({ filter: { kind: 'Component' } })
           .catch(() => ({ items: [] as Entity[] })),
-        governanceApi.getRbacMatrix().catch(() => null),
-        governanceApi.listAuditEvents({ limit: 150 }).catch(() => []),
-        governanceApi.listMigrationRuns().catch(() => []),
       ]);
 
       setSummary(sumRes);
@@ -302,29 +239,37 @@ export const OrgGovernancePage = () => {
       setAuditEvents(auditRes);
       setMigrationRuns(migRes);
 
-      const unclaimed = catRes.items.filter(entity => {
-        const ann = entity.metadata.annotations ?? {};
-        const status = ann['idp.internal/reconciliation-status'];
-        const prov = ann['idp.internal/provenance'];
-        const owner = String(entity.spec?.owner ?? '').trim();
+      const unmatched = catRes.items.filter(e => {
+        const ann = e.metadata.annotations ?? {};
+        const owner = String(e.spec?.owner ?? '');
         return (
-          status === 'unmatched' ||
-          prov === 'observed' ||
+          ann['idp.internal/reconciliation-status'] === 'unmatched' ||
+          ann['idp.internal/provenance'] === 'observed' ||
           !owner ||
-          owner === 'unassigned'
+          owner.includes('unassigned')
         );
       });
-      setUnclaimedEntities(unclaimed);
+      setUnmatchedEntities(unmatched);
+
+      setExpandedSlugs(
+        new Set(
+          unitsRes
+            .filter(u => u.unitType !== 'squad')
+            .map(u => u.slug),
+        ),
+      );
 
       if (unitsRes.length > 0 && !selectedUnitSlug) {
         const firstSquad =
           unitsRes.find(u => u.unitType === 'squad') ?? unitsRes[0];
         setSelectedUnitSlug(firstSquad.slug);
-        setRuleOwnerSlug(firstSquad.slug);
-        setClaimSquadSlug(firstSquad.slug);
       }
-      if (matrixRes && matrixRes.roles.length > 0 && !selectedRoleSlug) {
-        setSelectedRoleSlug(matrixRes.roles[0].roleSlug);
+
+      if (matrixRes.roles.length > 0) {
+        const activeRole =
+          matrixRes.roles.find(r => r.roleSlug === selectedRoleSlug)
+            ?.roleSlug ?? matrixRes.roles[0].roleSlug;
+        setSelectedRoleSlug(activeRole);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -337,33 +282,34 @@ export const OrgGovernancePage = () => {
     loadAll();
   }, [loadAll]);
 
-  // Sync draftPolicies whenever selectedRoleSlug or rbacMatrix changes
   useEffect(() => {
     if (!rbacMatrix || !selectedRoleSlug) return;
-    const nextMap: Record<string, RbacPolicyEffect | 'inherit'> = {};
+    const next: Record<string, RbacPolicyEffect | 'inherit'> = {};
     for (const perm of rbacMatrix.permissions) {
-      nextMap[perm.name] = 'inherit';
+      next[perm.name] = 'inherit';
     }
     for (const pol of rbacMatrix.policies) {
       if (pol.roleSlug === selectedRoleSlug) {
-        nextMap[pol.permissionName] = pol.effect;
+        next[pol.permissionName] = pol.effect;
       }
     }
-    setDraftPolicies(nextMap);
+    setDraftPolicies(next);
     setPoliciesDirty(false);
   }, [rbacMatrix, selectedRoleSlug]);
 
-  const squads = useMemo(
-    () => units.filter(u => u.unitType === 'squad'),
-    [units],
-  );
+  const handleTabChange = (next: GovernanceTabKey) => {
+    setActiveTab(next);
+    const params = new URLSearchParams(searchParams);
+    params.set('tab', next);
+    setSearchParams(params, { replace: true });
+  };
 
   const selectedUnit = useMemo(
     () => units.find(u => u.slug === selectedUnitSlug) ?? units[0],
     [units, selectedUnitSlug],
   );
 
-  const selectedUnitMemberships = useMemo(
+  const selectedUnitMembers = useMemo(
     () =>
       selectedUnit
         ? memberships.filter(m => m.unitSlug === selectedUnit.slug)
@@ -377,46 +323,94 @@ export const OrgGovernancePage = () => {
     return map;
   }, [users]);
 
+  const orgTreeNodes = useMemo<TreeNodeInfo<OrgUnitRecord>[]>(() => {
+    const byParent = new Map<string, OrgUnitRecord[]>();
+    for (const unit of units) {
+      const key = unit.parentSlug ?? '__root__';
+      const arr = byParent.get(key) ?? [];
+      arr.push(unit);
+      byParent.set(key, arr);
+    }
+    const buildNodes = (parentKey: string): TreeNodeInfo<OrgUnitRecord>[] => {
+      const children = byParent.get(parentKey) ?? [];
+      return children.map(unit => {
+        const childNodes = buildNodes(unit.slug);
+        let icon: 'office' | 'folder-close' | 'people' = 'people';
+        if (unit.unitType === 'division') icon = 'office';
+        else if (unit.unitType === 'department') icon = 'folder-close';
+        return {
+          id: unit.slug,
+          label: unit.title,
+          icon,
+          isSelected: selectedUnit?.slug === unit.slug,
+          isExpanded: expandedSlugs.has(unit.slug),
+          secondaryLabel: (
+            <Tag minimal style={{ fontSize: 10 }}>
+              {unit.unitType}
+            </Tag>
+          ),
+          nodeData: unit,
+          childNodes: childNodes.length > 0 ? childNodes : undefined,
+        };
+      });
+    };
+    const roots = buildNodes('__root__');
+    if (roots.length > 0) return roots;
+    return units.map(u => ({
+      id: u.slug,
+      label: u.title,
+      icon: 'people',
+      isSelected: selectedUnit?.slug === u.slug,
+      nodeData: u,
+    }));
+  }, [units, selectedUnit, expandedSlugs]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return users.slice(0, 50);
+    return users
+      .filter(u =>
+        `${u.userSlug} ${u.displayName} ${u.email ?? ''} ${
+          u.gitlabUsername ?? ''
+        }`
+          .toLowerCase()
+          .includes(q),
+      )
+      .slice(0, 50);
+  }, [users, userSearch]);
+
   const selectedRole: RbacRoleRecord | undefined = useMemo(
-    () =>
-      rbacMatrix?.roles.find(r => r.roleSlug === selectedRoleSlug) ??
-      rbacMatrix?.roles[0],
+    () => rbacMatrix?.roles.find(r => r.roleSlug === selectedRoleSlug),
     [rbacMatrix, selectedRoleSlug],
   );
 
   const selectedRoleSubjects = useMemo(
     () =>
-      rbacMatrix && selectedRole
-        ? rbacMatrix.subjects.filter(s => s.roleSlug === selectedRole.roleSlug)
-        : [],
-    [rbacMatrix, selectedRole],
+      (rbacMatrix?.subjects ?? []).filter(s => s.roleSlug === selectedRoleSlug),
+    [rbacMatrix, selectedRoleSlug],
   );
 
-  const permissionsByPlugin = useMemo(() => {
-    const grouped = new Map<string, DiscoveredPermissionDescriptor[]>();
-    if (!rbacMatrix) return grouped;
-    const q = permissionSearch.trim().toLowerCase();
-    for (const p of rbacMatrix.permissions) {
-      if (q) {
-        const hay =
-          `${p.name} ${p.pluginId} ${p.description ?? ''}`.toLowerCase();
-        if (!hay.includes(q)) continue;
+  const availablePlugins = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of rbacMatrix?.permissions ?? []) set.add(p.pluginId);
+    return Array.from(set).sort();
+  }, [rbacMatrix]);
+
+  const groupedPermissions = useMemo(() => {
+    const groups = new Map<string, DiscoveredPermissionDescriptor[]>();
+    for (const perm of rbacMatrix?.permissions ?? []) {
+      if (permPluginFilter !== 'all' && perm.pluginId !== permPluginFilter) {
+        continue;
       }
-      const list = grouped.get(p.pluginId) ?? [];
-      list.push(p);
-      grouped.set(p.pluginId, list);
+      const list = groups.get(perm.pluginId) ?? [];
+      list.push(perm);
+      groups.set(perm.pluginId, list);
     }
-    return grouped;
-  }, [rbacMatrix, permissionSearch]);
+    return Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [rbacMatrix, permPluginFilter]);
 
   const filteredAuditEvents = useMemo(() => {
     return auditEvents.filter(ev => {
-      if (
-        auditResultFilter !== 'all' &&
-        ev.result !== auditResultFilter
-      ) {
-        return false;
-      }
       if (
         auditActorFilter.trim() &&
         !ev.actor.toLowerCase().includes(auditActorFilter.trim().toLowerCase())
@@ -431,223 +425,155 @@ export const OrgGovernancePage = () => {
       ) {
         return false;
       }
+      if (auditResultFilter !== 'all' && ev.result !== auditResultFilter) {
+        return false;
+      }
       return true;
     });
-  }, [auditEvents, auditResultFilter, auditActorFilter, auditActionFilter]);
+  }, [
+    auditEvents,
+    auditActorFilter,
+    auditActionFilter,
+    auditResultFilter,
+  ]);
 
-  // --- Handlers ---
-
-  const handleSaveOrgUnit = async () => {
-    if (!newUnitTitle.trim()) return;
-    const slug = (newUnitSlug.trim() || newUnitTitle.trim())
-      .toLowerCase()
-      .replace(/[^a-z0-9-]+/g, '-');
+  // Actions
+  const handleSaveUnit = async () => {
+    if (!unitDraft.slug.trim() || !unitDraft.title.trim()) return;
+    setBusy(true);
+    setError(null);
     try {
-      await governanceApi.upsertOrgUnit(slug, {
-        unitType: newUnitType,
-        parentSlug: newUnitParent || null,
-        title: newUnitTitle.trim(),
-        defaultDomainSlug: newUnitDomain || null,
-        gitlabGroupPath: newUnitGitlab || null,
-        jiraProjectKey: newUnitJira || null,
+      await governanceApi.upsertOrgUnit(unitDraft.slug.trim(), {
+        title: unitDraft.title.trim(),
+        unitType: unitDraft.unitType,
+        parentSlug: unitDraft.parentSlug || null,
+        defaultDomainSlug: unitDraft.defaultDomainSlug || null,
+        gitlabGroupPath: unitDraft.gitlabGroupPath || null,
+        jiraProjectKey: unitDraft.jiraProjectKey || null,
       });
-      setNewUnitSlug('');
-      setNewUnitTitle('');
-      setNewUnitGitlab('');
-      setNewUnitJira('');
-      setNotice(`Saved ${newUnitType} "${slug}".`);
+      setUnitDialogOpen(false);
+      setNotice(`Saved org unit '${unitDraft.slug.trim()}'.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleDeleteOrgUnit = async (slug: string) => {
-    try {
-      await governanceApi.deleteOrgUnit(slug);
-      setNotice(`Deleted org unit "${slug}".`);
-      if (selectedUnitSlug === slug) setSelectedUnitSlug('');
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleAddMembership = async () => {
-    if (!selectedUnit || !memberUserSlug) return;
+    if (!selectedUnit || !newMemberUserSlug) return;
+    setBusy(true);
+    setError(null);
     try {
       await governanceApi.upsertMembership({
         unitSlug: selectedUnit.slug,
-        userSlug: memberUserSlug,
-        memberRole,
+        userSlug: newMemberUserSlug,
+        memberRole: newMemberRole,
       });
-      setMemberUserSlug('');
-      setNotice(`Updated membership in ${selectedUnit.title}.`);
+      setNewMemberUserSlug('');
+      setNotice(`Assigned ${newMemberUserSlug} to ${selectedUnit.title}.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleRemoveMembership = async (unitSlug: string, userSlug: string) => {
+    setBusy(true);
     try {
       await governanceApi.deleteMembership(unitSlug, userSlug);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleSaveUserIdentity = async () => {
+  const handleSaveUserMapping = async () => {
     if (!editingUser) return;
+    setBusy(true);
     try {
       await governanceApi.upsertOrgUser(editingUser.userSlug, {
         displayName: editingUser.displayName,
-        email: editUserEmail.trim() || null,
-        gitlabUsername: editUserGitlab.trim() || null,
-        enabled: editUserEnabled,
+        email: editingUser.email,
+        gitlabUsername: userGitlabHandle.trim() || null,
+        enabled: userEnabled,
       });
       setEditingUser(null);
-      setNotice(`Updated identity mapping for ${editingUser.userSlug}.`);
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleRunMigration = async () => {
-    setMigrating(true);
-    setError(null);
-    try {
-      const res = await governanceApi.runLegacyMigration(false);
-      setNotice(
-        `Legacy migration ${res.status} (run ${res.runId.slice(0, 8)}).`,
-      );
+      setNotice(`Updated user '${editingUser.userSlug}'.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setMigrating(false);
+      setBusy(false);
     }
   };
 
   const handleCreateRule = async () => {
-    if (!rulePattern.trim()) return;
-    const contributorRefs = ruleContributors
-      .split(',')
-      .map(s => s.trim())
-      .filter(Boolean);
+    if (!ruleDraft.pattern.trim()) return;
+    setBusy(true);
     try {
+      const contributorRefs = ruleDraft.contributorRefsText
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
       await governanceApi.createOwnershipRule({
-        matchType: ruleMatchType,
-        pattern: rulePattern.trim(),
-        ownerUnitSlug: ruleOwnerSlug || null,
-        systemSlug: ruleSystemSlug || null,
+        matchType: ruleDraft.matchType,
+        pattern: ruleDraft.pattern.trim(),
+        ownerUnitSlug: ruleDraft.ownerUnitSlug || null,
+        systemSlug: ruleDraft.systemSlug || null,
         contributorRefs,
-        priority: Number(rulePriority) || 50,
+        priority: Number(ruleDraft.priority) || 100,
       });
-      setRulePattern('');
-      setRuleContributors('');
-      setNotice('Created ownership reconciliation rule.');
+      setRuleDialogOpen(false);
+      setNotice('Created ownership rule.');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleDeleteRule = async (id: number) => {
+    setBusy(true);
     try {
       await governanceApi.deleteOwnershipRule(id);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleConfirmClaim = async () => {
-    if (!claimTargetEntity || !claimSquadSlug) return;
+  const handleClaimUnmatched = async () => {
+    if (!claimTargetName || !claimOwnerUnit) return;
+    setBusy(true);
     try {
-      await governanceApi.claimWorkload(claimTargetEntity.metadata.name, {
-        owner: `group:default/${claimSquadSlug}`,
-        system: claimSystemSlug || undefined,
+      await governanceApi.claimWorkload(claimTargetName, {
+        owner: `group:default/${claimOwnerUnit}`,
+        system: claimSystemSlug
+          ? `system:default/${claimSystemSlug}`
+          : undefined,
       });
-      setNotice(
-        `Claimed "${claimTargetEntity.metadata.name}" for squad "${claimSquadSlug}".`,
-      );
-      setClaimTargetEntity(null);
+      setClaimTargetName(null);
+      setNotice(`Claimed '${claimTargetName}' for ${claimOwnerUnit}.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
-  };
-
-  const handleCreateRole = async () => {
-    if (!newRoleTitle.trim()) return;
-    try {
-      const created = await governanceApi.createRole({
-        title: newRoleTitle.trim(),
-        description: newRoleDescription.trim() || null,
-      });
-      setNewRoleTitle('');
-      setNewRoleDescription('');
-      setSelectedRoleSlug(created.roleSlug);
-      setNotice(`Created role "${created.title}".`);
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleDeleteRole = async (roleSlug: string) => {
-    try {
-      await governanceApi.deleteRole(roleSlug);
-      setSelectedRoleSlug('');
-      setNotice(`Deleted custom role "${roleSlug}".`);
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleAddSubject = async () => {
-    if (!selectedRole || !newSubjectRef.trim()) return;
-    try {
-      await governanceApi.addRoleSubject(
-        selectedRole.roleSlug,
-        newSubjectRef.trim(),
-      );
-      setNewSubjectRef('');
-      setNotice(`Bound ${newSubjectRef.trim()} to ${selectedRole.title}.`);
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleRemoveSubject = async (subjectRef: string) => {
-    if (!selectedRole) return;
-    try {
-      await governanceApi.removeRoleSubject(selectedRole.roleSlug, subjectRef);
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleSetPermissionEffect = (
-    permissionName: string,
-    effect: RbacPolicyEffect | 'inherit',
-  ) => {
-    setDraftPolicies(prev => ({
-      ...prev,
-      [permissionName]: effect,
-    }));
-    setPoliciesDirty(true);
   };
 
   const handleSaveRolePolicies = async () => {
-    if (!selectedRole) return;
-    setSavingPolicies(true);
+    if (!selectedRoleSlug) return;
+    setBusy(true);
     setError(null);
     try {
       const policies = Object.entries(draftPolicies)
@@ -656,1650 +582,1438 @@ export const OrgGovernancePage = () => {
             entry[1] !== 'inherit',
         )
         .map(([permissionName, effect]) => ({ permissionName, effect }));
-      await governanceApi.setRolePolicies(selectedRole.roleSlug, policies);
+      await governanceApi.setRolePolicies(selectedRoleSlug, policies);
       setPoliciesDirty(false);
-      setNotice(
-        `Saved ${policies.length} permission policies for role "${selectedRole.title}".`,
-      );
+      setNotice(`Saved RBAC policies for role '${selectedRoleSlug}'.`);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setSavingPolicies(false);
+      setBusy(false);
+    }
+  };
+
+  const handleCreateRole = async () => {
+    if (!newRoleTitle.trim()) return;
+    setBusy(true);
+    try {
+      const created = await governanceApi.createRole({
+        title: newRoleTitle.trim(),
+        description: newRoleDescription.trim() || null,
+      });
+      setRoleDialogOpen(false);
+      setNewRoleTitle('');
+      setNewRoleDescription('');
+      setSelectedRoleSlug(created.roleSlug);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddRoleSubject = async () => {
+    if (!selectedRoleSlug || !newSubjectRef.trim()) return;
+    setBusy(true);
+    try {
+      await governanceApi.addRoleSubject(
+        selectedRoleSlug,
+        newSubjectRef.trim(),
+      );
+      setNewSubjectRef('');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveRoleSubject = async (subjectRef: string) => {
+    if (!selectedRoleSlug) return;
+    setBusy(true);
+    try {
+      await governanceApi.removeRoleSubject(selectedRoleSlug, subjectRef);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRunMigration = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await governanceApi.runLegacyMigration(true);
+      setNotice(`Legacy migration status: ${res.status}`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
-    <Page themeId="home">
-      <Header
-        title="Platform Governance & RBAC"
-        subtitle="Organization hierarchy, Entra-to-GitLab identity linking, ownership rules, and dynamic 2D permission matrix"
-      >
-        <HeaderLabel
-          label="Squads"
-          value={String(summary?.squadCount ?? squads.length)}
-        />
-        <HeaderLabel
-          label="Users"
-          value={String(summary?.userCount ?? users.length)}
-        />
-        <HeaderLabel
-          label="Systems"
-          value={String(summary?.systemCount ?? systems.length)}
-        />
-        <HeaderLabel
-          label="Roles"
-          value={String(summary?.roleCount ?? rbacMatrix?.roles.length ?? 0)}
-        />
-      </Header>
+    <div className="idp-page">
+      <div className="idp-toolbar">
+        <div className="idp-toolbar-left">
+          <h1 className="idp-page-title">Platform Governance &amp; RBAC</h1>
+          <Tag minimal intent="primary">
+            Squads: {summary?.squadCount ?? 0}
+          </Tag>
+          <Tag minimal>Systems: {summary?.systemCount ?? 0}</Tag>
+          <Tag minimal>Roles: {summary?.roleCount ?? 0}</Tag>
+        </div>
 
-      <Content>
-        {loading && <Progress />}
-
-        {error && (
-          <Paper
-            variant="outlined"
-            style={{
-              padding: 12,
-              marginBottom: 14,
-              borderColor: '#FCA5A5',
-              backgroundColor: '#FEF2F2',
-            }}
-          >
-            <Typography color="error" variant="body2">
-              {error}
-            </Typography>
-          </Paper>
-        )}
-
-        {notice && (
-          <Paper
-            variant="outlined"
-            style={{
-              padding: 10,
-              marginBottom: 14,
-              borderColor: '#A7F3D0',
-              backgroundColor: '#ECFDF5',
-            }}
-          >
-            <Box
-              display="flex"
-              justifyContent="space-between"
-              alignItems="center"
+        <div className="idp-toolbar-right">
+          {canExecMigration && (
+            <Button
+              size="small"
+              variant="outlined"
+              icon="play"
+              disabled={busy}
+              onClick={handleRunMigration}
             >
-              <Typography variant="body2" style={{ color: '#065F46' }}>
-                {notice}
-              </Typography>
-              <Button size="small" onClick={() => setNotice(null)}>
-                Dismiss
-              </Button>
-            </Box>
-          </Paper>
-        )}
-
-        {summary && (
-          <Grid container spacing={2} style={{ marginBottom: 16 }}>
-            {[
-              {
-                label: 'Org Units & Squads',
-                value: `${summary.unitCount} (${summary.squadCount} squads)`,
-              },
-              {
-                label: 'Entra / Portal Users',
-                value: String(summary.userCount),
-              },
-              {
-                label: 'Domains & Systems',
-                value: `${summary.domainCount} / ${summary.systemCount}`,
-              },
-              {
-                label: 'Brownfield Inventory',
-                value: `${summary.brownfieldComponentCount} comps · ${summary.brownfieldApiCount} APIs`,
-              },
-            ].map(kpi => (
-              <Grid item xs={12} sm={6} md={3} key={kpi.label}>
-                <Card variant="outlined" className={classes.kpiCard}>
-                  <CardContent style={{ padding: '12px 16px' }}>
-                    <Typography
-                      variant="caption"
-                      color="textSecondary"
-                      style={{ fontWeight: 600, textTransform: 'uppercase' }}
-                    >
-                      {kpi.label}
-                    </Typography>
-                    <Typography
-                      variant="h6"
-                      style={{ fontWeight: 700, marginTop: 4 }}
-                    >
-                      {kpi.value}
-                    </Typography>
-                  </CardContent>
-                </Card>
-              </Grid>
-            ))}
-          </Grid>
-        )}
-
-        <Box
-          display="flex"
-          justifyContent="space-between"
-          alignItems="center"
-          mb={2}
-          flexWrap="wrap"
-        >
-          <Tabs
-            value={tabIndex}
-            onChange={handleTabChange}
-            indicatorColor="primary"
-            textColor="primary"
-          >
-            <Tab label="Org & Squads" />
-            <Tab
-              label={`Ownership & Triage (${unclaimedEntities.length} unclaimed)`}
-            />
-            <Tab label="Roles & Permissions Matrix" />
-            <Tab label={`Audit Logs (${auditEvents.length})`} />
-          </Tabs>
-
+              Run Legacy Sync
+            </Button>
+          )}
           <Button
             size="small"
             variant="outlined"
-            startIcon={<RefreshIcon />}
+            icon="refresh"
+            disabled={loading || busy}
             onClick={loadAll}
           >
             Refresh
           </Button>
-        </Box>
+        </div>
+      </div>
 
-        {/* ================= TAB 0: ORG & SQUADS ================= */}
-        {tabIndex === 0 && (
-          <Grid container spacing={2}>
-            <Grid item xs={12} md={7}>
-              <div className={classes.sectionCard}>
-                <Typography
-                  variant="subtitle1"
-                  style={{ fontWeight: 700, marginBottom: 12 }}
+      {(loading || busy) && <ProgressBar intent="primary" />}
+
+      {error && (
+        <Callout
+          intent="danger"
+          icon="error"
+          style={{ marginBottom: 10 }}
+        >
+          {error}
+        </Callout>
+      )}
+      {notice && (
+        <Callout
+          intent="success"
+          icon="tick-circle"
+          style={{ marginBottom: 10 }}
+        >
+          {notice}
+        </Callout>
+      )}
+
+      {summary && (
+        <div className="idp-kpi-grid">
+          <Card className="idp-kpi-card">
+            <div className="idp-kpi-label">Org Units &amp; Squads</div>
+            <div className="idp-kpi-value">
+              {summary.unitCount} ({summary.squadCount} squads)
+            </div>
+          </Card>
+          <Card className="idp-kpi-card">
+            <div className="idp-kpi-label">JIT / Provisioned Users</div>
+            <div className="idp-kpi-value">{summary.userCount}</div>
+          </Card>
+          <Card className="idp-kpi-card">
+            <div className="idp-kpi-label">Domains / Systems</div>
+            <div className="idp-kpi-value">
+              {summary.domainCount} / {summary.systemCount}
+            </div>
+          </Card>
+          <Card className="idp-kpi-card">
+            <div className="idp-kpi-label">Governed Inventory</div>
+            <div className="idp-kpi-value" style={{ fontSize: 16 }}>
+              {summary.brownfieldComponentCount} comps ·{' '}
+              {summary.brownfieldApiCount} APIs
+            </div>
+          </Card>
+        </div>
+      )}
+
+      <div style={{ marginBottom: 12 }}>
+        <Tabs
+          id="idp-governance-tabs"
+          selectedTabId={activeTab}
+          onChange={id => handleTabChange(id as GovernanceTabKey)}
+        >
+          <Tab id="org" title="Org & Squads" icon="diagram-tree" />
+          <Tab
+            id="ownership"
+            title={`Ownership & Triage (${unmatchedEntities.length})`}
+            icon="endorsed"
+          />
+          <Tab
+            id="rbac"
+            title="Roles & Permissions Matrix"
+            icon="shield"
+          />
+          <Tab
+            id="audit"
+            title={`Audit Logs (${auditEvents.length})`}
+            icon="history"
+          />
+        </Tabs>
+      </div>
+
+      {/* TAB 1: ORG & SQUADS */}
+      {activeTab === 'org' && (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(260px, 1fr) minmax(0, 2fr)',
+            gap: 12,
+            alignItems: 'start',
+          }}
+        >
+          <Section
+            compact
+            title={`Hierarchy (${units.length})`}
+            rightElement={
+              canWriteOrg ? (
+                <Button
+                  size="small"
+                  intent="primary"
+                  icon="plus"
+                  onClick={() => {
+                    setUnitDraft({
+                      slug: '',
+                      title: '',
+                      unitType: 'squad',
+                      parentSlug: selectedUnit?.slug ?? '',
+                      defaultDomainSlug: domains[0]?.slug ?? '',
+                      gitlabGroupPath: '',
+                      jiraProjectKey: '',
+                    });
+                    setUnitDialogOpen(true);
+                  }}
                 >
-                  Organization Hierarchy (Division → Department → Squad)
-                </Typography>
+                  New Unit
+                </Button>
+              ) : undefined
+            }
+          >
+            <SectionCard padded>
+              <Tree<OrgUnitRecord>
+                contents={orgTreeNodes}
+                onNodeClick={node => setSelectedUnitSlug(String(node.id))}
+                onNodeExpand={node => {
+                  setExpandedSlugs(prev => new Set(prev).add(String(node.id)));
+                }}
+                onNodeCollapse={node => {
+                  setExpandedSlugs(prev => {
+                    const next = new Set(prev);
+                    next.delete(String(node.id));
+                    return next;
+                  });
+                }}
+              />
+            </SectionCard>
+          </Section>
 
-                <TableContainer>
-                  <Table size="small" aria-label="Organization units table">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>Unit</TableCell>
-                        <TableCell>Type</TableCell>
-                        <TableCell>Parent</TableCell>
-                        <TableCell>Domain / Integrations</TableCell>
-                        <TableCell align="right">Actions</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {units.map(unit => {
-                        const isSelected = unit.slug === selectedUnit?.slug;
-                        return (
-                          <TableRow
-                            key={unit.slug}
-                            hover
-                            onClick={() => setSelectedUnitSlug(unit.slug)}
-                            className={
-                              isSelected ? classes.unitRowSelected : undefined
-                            }
-                            style={{ cursor: 'pointer' }}
-                          >
-                            <TableCell>
-                              <Typography
-                                variant="body2"
-                                style={{ fontWeight: 600 }}
-                              >
-                                {unit.title}
-                              </Typography>
-                              <Typography
-                                variant="caption"
-                                color="textSecondary"
-                              >
-                                {unit.slug}
-                              </Typography>
-                            </TableCell>
-                            <TableCell>
-                              <Chip
-                                size="small"
-                                color={
-                                  unit.unitType === 'squad'
-                                    ? 'primary'
-                                    : 'default'
-                                }
-                                label={unit.unitType}
-                              />
-                            </TableCell>
-                            <TableCell>{unit.parentSlug ?? '—'}</TableCell>
-                            <TableCell>
-                              <Box
-                                display="flex"
-                                flexWrap="wrap"
-                                style={{ gap: 4 }}
-                              >
-                                {unit.defaultDomainSlug && (
-                                  <Chip
-                                    size="small"
-                                    variant="outlined"
-                                    label={`Domain: ${unit.defaultDomainSlug}`}
-                                  />
-                                )}
-                                {unit.jiraProjectKey && (
-                                  <Chip
-                                    size="small"
-                                    variant="outlined"
-                                    label={`Jira: ${unit.jiraProjectKey}`}
-                                  />
-                                )}
-                                {unit.gitlabGroupPath && (
-                                  <Chip
-                                    size="small"
-                                    variant="outlined"
-                                    label={`GitLab: ${unit.gitlabGroupPath}`}
-                                  />
-                                )}
-                              </Box>
-                            </TableCell>
-                            <TableCell align="right">
-                              {canWriteOrg && (
-                                <IconButton
-                                  size="small"
-                                  aria-label={`Delete ${unit.slug}`}
-                                  onClick={e => {
-                                    e.stopPropagation();
-                                    handleDeleteOrgUnit(unit.slug);
-                                  }}
-                                >
-                                  <DeleteOutlineIcon fontSize="small" />
-                                </IconButton>
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-
-                {canWriteOrg && (
-                  <Box mt={2} pt={2} borderTop="1px solid #E5E7EB">
-                    <Typography
-                      variant="subtitle2"
-                      style={{ fontWeight: 700, marginBottom: 10 }}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <Section
+              compact
+              title={
+                selectedUnit
+                  ? `${selectedUnit.title} — Members (${selectedUnitMembers.length})`
+                  : 'Squad Members'
+              }
+              subtitle={
+                selectedUnit
+                  ? `Slug: ${selectedUnit.slug}${
+                      selectedUnit.parentSlug
+                        ? ` · Parent: ${selectedUnit.parentSlug}`
+                        : ''
+                    }${
+                      selectedUnit.defaultDomainSlug
+                        ? ` · Domain: ${selectedUnit.defaultDomainSlug}`
+                        : ''
+                    }`
+                  : undefined
+              }
+              rightElement={
+                canWriteOrg && selectedUnit ? (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    icon="edit"
+                    onClick={() => {
+                      setUnitDraft({
+                        slug: selectedUnit.slug,
+                        title: selectedUnit.title,
+                        unitType: selectedUnit.unitType,
+                        parentSlug: selectedUnit.parentSlug ?? '',
+                        defaultDomainSlug:
+                          selectedUnit.defaultDomainSlug ?? '',
+                        gitlabGroupPath: selectedUnit.gitlabGroupPath ?? '',
+                        jiraProjectKey: selectedUnit.jiraProjectKey ?? '',
+                      });
+                      setUnitDialogOpen(true);
+                    }}
+                  >
+                    Edit Unit
+                  </Button>
+                ) : undefined
+              }
+            >
+              <SectionCard padded>
+                {canWriteOrg && selectedUnit && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: 6,
+                      marginBottom: 10,
+                    }}
+                  >
+                    <HTMLSelect
+                      aria-label="Select member user"
+                      value={newMemberUserSlug}
+                      onChange={e => setNewMemberUserSlug(e.target.value)}
                     >
-                      Create or Update Org Unit
-                    </Typography>
-                    <Grid container spacing={1}>
-                      <Grid item xs={12} sm={3}>
-                        <FormControl
-                          variant="outlined"
-                          size="small"
-                          fullWidth
-                        >
-                          <InputLabel id="unit-type-label">Type</InputLabel>
-                          <Select
-                            labelId="unit-type-label"
-                            label="Type"
-                            value={newUnitType}
-                            onChange={e =>
-                              setNewUnitType(e.target.value as OrgUnitType)
-                            }
-                          >
-                            <MenuItem value="division">Division</MenuItem>
-                            <MenuItem value="department">Department</MenuItem>
-                            <MenuItem value="squad">Squad</MenuItem>
-                          </Select>
-                        </FormControl>
-                      </Grid>
-                      <Grid item xs={12} sm={5}>
-                        <TextField
-                          variant="outlined"
-                          size="small"
-                          fullWidth
-                          label="Title"
-                          placeholder="e.g. Payment Core Squad"
-                          value={newUnitTitle}
-                          onChange={e => setNewUnitTitle(e.target.value)}
-                        />
-                      </Grid>
-                      <Grid item xs={12} sm={4}>
-                        <TextField
-                          variant="outlined"
-                          size="small"
-                          fullWidth
-                          label="Slug (optional)"
-                          placeholder="payment-core"
-                          value={newUnitSlug}
-                          onChange={e => setNewUnitSlug(e.target.value)}
-                        />
-                      </Grid>
-                      <Grid item xs={12} sm={3}>
-                        <FormControl
-                          variant="outlined"
-                          size="small"
-                          fullWidth
-                        >
-                          <InputLabel id="parent-unit-label">Parent</InputLabel>
-                          <Select
-                            labelId="parent-unit-label"
-                            label="Parent"
-                            value={newUnitParent}
-                            onChange={e =>
-                              setNewUnitParent(String(e.target.value))
-                            }
-                          >
-                            <MenuItem value="">None (Root)</MenuItem>
-                            {units.map(u => (
-                              <MenuItem key={u.slug} value={u.slug}>
-                                {u.title} ({u.unitType})
-                              </MenuItem>
-                            ))}
-                          </Select>
-                        </FormControl>
-                      </Grid>
-                      <Grid item xs={12} sm={3}>
-                        <FormControl
-                          variant="outlined"
-                          size="small"
-                          fullWidth
-                        >
-                          <InputLabel id="default-domain-label">
-                            Domain
-                          </InputLabel>
-                          <Select
-                            labelId="default-domain-label"
-                            label="Domain"
-                            value={newUnitDomain}
-                            onChange={e =>
-                              setNewUnitDomain(String(e.target.value))
-                            }
-                          >
-                            <MenuItem value="">None</MenuItem>
-                            {domains.map(d => (
-                              <MenuItem key={d.slug} value={d.slug}>
-                                {d.title}
-                              </MenuItem>
-                            ))}
-                          </Select>
-                        </FormControl>
-                      </Grid>
-                      <Grid item xs={12} sm={3}>
-                        <TextField
-                          variant="outlined"
-                          size="small"
-                          fullWidth
-                          label="GitLab Group"
-                          placeholder="org/payments"
-                          value={newUnitGitlab}
-                          onChange={e => setNewUnitGitlab(e.target.value)}
-                        />
-                      </Grid>
-                      <Grid item xs={12} sm={3}>
-                        <Box display="flex" style={{ gap: 6 }}>
-                          <TextField
-                            variant="outlined"
-                            size="small"
-                            fullWidth
-                            label="Jira Key"
-                            placeholder="PAY"
-                            value={newUnitJira}
-                            onChange={e => setNewUnitJira(e.target.value)}
-                          />
-                          <Button
-                            variant="contained"
-                            color="primary"
-                            startIcon={<AddIcon />}
-                            onClick={handleSaveOrgUnit}
-                          >
-                            Save
-                          </Button>
-                        </Box>
-                      </Grid>
-                    </Grid>
-                  </Box>
-                )}
-              </div>
-
-              <div className={classes.sectionCard}>
-                <Typography
-                  variant="subtitle1"
-                  style={{ fontWeight: 700, marginBottom: 12 }}
-                >
-                  Entra SSO ↔ GitLab User Identity Directory ({users.length})
-                </Typography>
-
-                <TableContainer style={{ maxHeight: 380 }}>
-                  <Table size="small" aria-label="User identities table">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>User</TableCell>
-                        <TableCell>Email</TableCell>
-                        <TableCell>Entra JIT Status</TableCell>
-                        <TableCell>GitLab Username</TableCell>
-                        <TableCell>Status</TableCell>
-                        <TableCell align="right">Edit</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
+                      <option value="">Select user...</option>
                       {users.map(u => (
-                        <TableRow key={u.userSlug}>
-                          <TableCell>
-                            <Typography
-                              variant="body2"
-                              style={{ fontWeight: 600 }}
-                            >
-                              {u.displayName}
-                            </Typography>
-                            <Typography
-                              variant="caption"
-                              color="textSecondary"
-                            >
-                              {u.userSlug}
-                            </Typography>
-                          </TableCell>
-                          <TableCell>{u.email ?? '—'}</TableCell>
-                          <TableCell>
-                            <Chip
-                              size="small"
-                              color={u.entraOid ? 'primary' : 'default'}
-                              variant={u.entraOid ? 'default' : 'outlined'}
-                              label={
-                                u.entraOid ? 'Entra Linked' : 'Pending SSO'
-                              }
-                            />
-                          </TableCell>
-                          <TableCell>
-                            {u.gitlabUsername ? (
-                              <code>@{u.gitlabUsername}</code>
-                            ) : (
-                              '—'
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <Chip
-                              size="small"
-                              label={u.enabled ? 'Enabled' : 'Disabled'}
-                              style={{
-                                backgroundColor: u.enabled
-                                  ? '#ECFDF5'
-                                  : '#FEF2F2',
-                                color: u.enabled ? '#047857' : '#B91C1C',
-                              }}
-                            />
-                          </TableCell>
-                          <TableCell align="right">
-                            {canWriteOrg && (
-                              <IconButton
-                                size="small"
-                                aria-label={`Edit user ${u.userSlug}`}
-                                onClick={() => {
-                                  setEditingUser(u);
-                                  setEditUserEmail(u.email ?? '');
-                                  setEditUserGitlab(u.gitlabUsername ?? '');
-                                  setEditUserEnabled(u.enabled);
-                                }}
-                              >
-                                <EditIcon fontSize="small" />
-                              </IconButton>
-                            )}
-                          </TableCell>
-                        </TableRow>
+                        <option key={u.userSlug} value={u.userSlug}>
+                          {u.displayName} ({u.userSlug})
+                        </option>
                       ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </div>
-            </Grid>
-
-            <Grid item xs={12} md={5}>
-              <div className={classes.sectionCard}>
-                <Typography
-                  variant="subtitle1"
-                  style={{ fontWeight: 700, marginBottom: 4 }}
-                >
-                  {selectedUnit
-                    ? `${selectedUnit.title} — Members & Leads`
-                    : 'Select an Org Unit'}
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="textSecondary"
-                  display="block"
-                  style={{ marginBottom: 12 }}
-                >
-                  Assign Squad Leads, Tech Leads, and Members for transitive
-                  Catalog ownership & RBAC
-                </Typography>
-
-                {selectedUnit && (
-                  <>
-                    <TableContainer>
-                      <Table size="small">
-                        <TableHead>
-                          <TableRow>
-                            <TableCell>Member</TableCell>
-                            <TableCell>Role</TableCell>
-                            <TableCell align="right">Remove</TableCell>
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {selectedUnitMemberships.map(m => {
-                            const usr = userBySlug.get(m.userSlug);
-                            return (
-                              <TableRow key={`${m.unitSlug}:${m.userSlug}`}>
-                                <TableCell>
-                                  <Typography
-                                    variant="body2"
-                                    style={{ fontWeight: 600 }}
-                                  >
-                                    {usr?.displayName ?? m.userSlug}
-                                  </Typography>
-                                  <Typography
-                                    variant="caption"
-                                    color="textSecondary"
-                                  >
-                                    {usr?.email ?? m.userSlug}
-                                  </Typography>
-                                </TableCell>
-                                <TableCell>
-                                  <Chip
-                                    size="small"
-                                    color={
-                                      m.memberRole === 'squad_lead' ||
-                                      m.memberRole === 'tech_lead'
-                                        ? 'primary'
-                                        : 'default'
-                                    }
-                                    label={m.memberRole}
-                                  />
-                                </TableCell>
-                                <TableCell align="right">
-                                  {canWriteOrg && (
-                                    <IconButton
-                                      size="small"
-                                      onClick={() =>
-                                        handleRemoveMembership(
-                                          m.unitSlug,
-                                          m.userSlug,
-                                        )
-                                      }
-                                    >
-                                      <DeleteOutlineIcon fontSize="small" />
-                                    </IconButton>
-                                  )}
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })}
-                          {selectedUnitMemberships.length === 0 && (
-                            <TableRow>
-                              <TableCell colSpan={3}>
-                                <Typography
-                                  variant="body2"
-                                  color="textSecondary"
-                                >
-                                  No direct members assigned to this unit.
-                                </Typography>
-                              </TableCell>
-                            </TableRow>
-                          )}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
-
-                    {canWriteOrg && (
-                      <Box
-                        mt={2}
-                        display="flex"
-                        flexWrap="wrap"
-                        style={{ gap: 8 }}
-                      >
-                        <FormControl
-                          variant="outlined"
-                          size="small"
-                          style={{ flex: 1, minWidth: 150 }}
-                        >
-                          <InputLabel id="member-user-label">User</InputLabel>
-                          <Select
-                            labelId="member-user-label"
-                            label="User"
-                            value={memberUserSlug}
-                            onChange={e =>
-                              setMemberUserSlug(String(e.target.value))
-                            }
-                          >
-                            {users.map(u => (
-                              <MenuItem key={u.userSlug} value={u.userSlug}>
-                                {u.displayName} ({u.userSlug})
-                              </MenuItem>
-                            ))}
-                          </Select>
-                        </FormControl>
-
-                        <FormControl
-                          variant="outlined"
-                          size="small"
-                          style={{ minWidth: 130 }}
-                        >
-                          <InputLabel id="member-role-label">Role</InputLabel>
-                          <Select
-                            labelId="member-role-label"
-                            label="Role"
-                            value={memberRole}
-                            onChange={e =>
-                              setMemberRole(e.target.value as OrgMemberRole)
-                            }
-                          >
-                            <MenuItem value="member">member</MenuItem>
-                            <MenuItem value="squad_lead">squad_lead</MenuItem>
-                            <MenuItem value="tech_lead">tech_lead</MenuItem>
-                            <MenuItem value="contributor">contributor</MenuItem>
-                          </Select>
-                        </FormControl>
-
-                        <Button
-                          variant="contained"
-                          color="primary"
-                          onClick={handleAddMembership}
-                        >
-                          Assign
-                        </Button>
-                      </Box>
-                    )}
-                  </>
-                )}
-              </div>
-
-              <div className={classes.sectionCard}>
-                <Box
-                  display="flex"
-                  justifyContent="space-between"
-                  alignItems="center"
-                  mb={1}
-                >
-                  <Typography variant="subtitle1" style={{ fontWeight: 700 }}>
-                    Legacy Portal One-Time Migration
-                  </Typography>
-                  {canRunMigration && (
+                    </HTMLSelect>
+                    <HTMLSelect
+                      aria-label="Select member role"
+                      value={newMemberRole}
+                      onChange={e =>
+                        setNewMemberRole(e.target.value as OrgMemberRole)
+                      }
+                    >
+                      <option value="member">member</option>
+                      <option value="tech_lead">tech_lead</option>
+                      <option value="squad_lead">squad_lead</option>
+                      <option value="po">po</option>
+                    </HTMLSelect>
                     <Button
                       size="small"
-                      variant="contained"
-                      color="primary"
-                      startIcon={<PlayArrowIcon />}
-                      disabled={migrating}
-                      onClick={handleRunMigration}
+                      intent="primary"
+                      icon="plus"
+                      disabled={!newMemberUserSlug || busy}
+                      onClick={handleAddMembership}
                     >
-                      {migrating ? 'Migrating…' : 'Run Migration'}
+                      Assign Member
                     </Button>
-                  )}
-                </Box>
-                <Typography
-                  variant="body2"
-                  color="textSecondary"
-                  style={{ marginBottom: 10 }}
-                >
-                  Idempotently imports all 31 legacy portal tables (1,686
-                  components, 5,555 APIs, org squads, users, ACLs, clusters, and
-                  audit history).
-                </Typography>
-
-                {migrationRuns[0] ? (
-                  <Box>
-                    <Chip
-                      size="small"
-                      color="primary"
-                      label={`Last run: ${migrationRuns[0].status}`}
-                      style={{ marginBottom: 6 }}
-                    />
-                    <Typography
-                      variant="caption"
-                      display="block"
-                      color="textSecondary"
-                    >
-                      Finished: {migrationRuns[0].finishedAt} · Checksum:{' '}
-                      <code>{migrationRuns[0].checksum.slice(0, 12)}</code>
-                    </Typography>
-                  </Box>
-                ) : (
-                  <Typography variant="caption" color="textSecondary">
-                    No migration runs recorded yet in this environment.
-                  </Typography>
+                  </div>
                 )}
-              </div>
-            </Grid>
-          </Grid>
-        )}
 
-        {/* ================= TAB 1: OWNERSHIP RULES & TRIAGE ================= */}
-        {tabIndex === 1 && (
-          <Grid container spacing={2}>
-            <Grid item xs={12} md={7}>
-              <div className={classes.sectionCard}>
-                <Typography
-                  variant="subtitle1"
-                  style={{ fontWeight: 700, marginBottom: 4 }}
-                >
-                  4-Tier Ownership Mapping Rules ({rules.length})
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="textSecondary"
-                  display="block"
-                  style={{ marginBottom: 12 }}
-                >
-                  Precedence: 1. Git catalog-info.yaml (governed) → 2.
-                  exact_component (claimed) → 3. gitlab_path_glob /
-                  k8s_namespace (rule-matched) → 4. observed
-                </Typography>
-
-                <TableContainer style={{ maxHeight: 420 }}>
-                  <Table size="small" aria-label="Ownership rules table">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>Match Type</TableCell>
-                        <TableCell>Pattern</TableCell>
-                        <TableCell>Owner Squad</TableCell>
-                        <TableCell>System</TableCell>
-                        <TableCell>Contributors</TableCell>
-                        <TableCell>Priority</TableCell>
-                        <TableCell align="right">Delete</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {rules.map(rule => (
-                        <TableRow key={rule.id}>
-                          <TableCell>
-                            <Chip
-                              size="small"
-                              variant="outlined"
-                              label={rule.matchType}
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <code>{rule.pattern}</code>
-                          </TableCell>
-                          <TableCell>{rule.ownerUnitSlug ?? '—'}</TableCell>
-                          <TableCell>{rule.systemSlug ?? '—'}</TableCell>
-                          <TableCell>
-                            {rule.contributorRefs.length > 0
-                              ? rule.contributorRefs.join(', ')
-                              : '—'}
-                          </TableCell>
-                          <TableCell>{rule.priority}</TableCell>
-                          <TableCell align="right">
-                            {canWriteOwnership && (
-                              <IconButton
-                                size="small"
-                                aria-label={`Delete rule ${rule.id}`}
-                                onClick={() => handleDeleteRule(rule.id)}
-                              >
-                                <DeleteOutlineIcon fontSize="small" />
-                              </IconButton>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                      {rules.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={7}>
-                            <Typography variant="body2" color="textSecondary">
-                              No ownership rules configured yet.
-                            </Typography>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-
-                {canWriteOwnership && (
-                  <Box mt={2} pt={2} borderTop="1px solid #E5E7EB">
-                    <Typography
-                      variant="subtitle2"
-                      style={{ fontWeight: 700, marginBottom: 10 }}
-                    >
-                      Add Ownership Rule / Cross-Squad Contributor Grant
-                    </Typography>
-                    <Grid container spacing={1}>
-                      <Grid item xs={12} sm={4}>
-                        <FormControl
-                          variant="outlined"
-                          size="small"
-                          fullWidth
-                        >
-                          <InputLabel id="rule-match-type-label">
-                            Match Type
-                          </InputLabel>
-                          <Select
-                            labelId="rule-match-type-label"
-                            label="Match Type"
-                            value={ruleMatchType}
-                            onChange={e =>
-                              setRuleMatchType(
-                                e.target.value as OwnershipMatchType,
-                              )
-                            }
-                          >
-                            <MenuItem value="gitlab_path_glob">
-                              gitlab_path_glob
-                            </MenuItem>
-                            <MenuItem value="k8s_namespace">
-                              k8s_namespace
-                            </MenuItem>
-                            <MenuItem value="exact_component">
-                              exact_component
-                            </MenuItem>
-                          </Select>
-                        </FormControl>
-                      </Grid>
-                      <Grid item xs={12} sm={5}>
-                        <TextField
-                          variant="outlined"
-                          size="small"
-                          fullWidth
-                          label="Pattern"
-                          placeholder="payments/* or uat-payments"
-                          value={rulePattern}
-                          onChange={e => setRulePattern(e.target.value)}
-                        />
-                      </Grid>
-                      <Grid item xs={12} sm={3}>
-                        <TextField
-                          variant="outlined"
-                          size="small"
-                          fullWidth
-                          type="number"
-                          label="Priority"
-                          value={rulePriority}
-                          onChange={e =>
-                            setRulePriority(Number(e.target.value))
-                          }
-                        />
-                      </Grid>
-                      <Grid item xs={12} sm={4}>
-                        <FormControl
-                          variant="outlined"
-                          size="small"
-                          fullWidth
-                        >
-                          <InputLabel id="rule-owner-label">
-                            Owner Squad
-                          </InputLabel>
-                          <Select
-                            labelId="rule-owner-label"
-                            label="Owner Squad"
-                            value={ruleOwnerSlug}
-                            onChange={e =>
-                              setRuleOwnerSlug(String(e.target.value))
-                            }
-                          >
-                            {units.map(u => (
-                              <MenuItem key={u.slug} value={u.slug}>
-                                {u.title} ({u.unitType})
-                              </MenuItem>
-                            ))}
-                          </Select>
-                        </FormControl>
-                      </Grid>
-                      <Grid item xs={12} sm={4}>
-                        <FormControl
-                          variant="outlined"
-                          size="small"
-                          fullWidth
-                        >
-                          <InputLabel id="rule-system-label">System</InputLabel>
-                          <Select
-                            labelId="rule-system-label"
-                            label="System"
-                            value={ruleSystemSlug}
-                            onChange={e =>
-                              setRuleSystemSlug(String(e.target.value))
-                            }
-                          >
-                            <MenuItem value="">None</MenuItem>
-                            {systems.map(s => (
-                              <MenuItem key={s.slug} value={s.slug}>
-                                {s.title}
-                              </MenuItem>
-                            ))}
-                          </Select>
-                        </FormControl>
-                      </Grid>
-                      <Grid item xs={12} sm={4}>
-                        <Box display="flex" style={{ gap: 6 }}>
-                          <TextField
-                            variant="outlined"
-                            size="small"
-                            fullWidth
-                            label="Contributors (comma refs)"
-                            placeholder="user:default/alice"
-                            value={ruleContributors}
-                            onChange={e => setRuleContributors(e.target.value)}
-                          />
-                          <Button
-                            variant="contained"
-                            color="primary"
-                            onClick={handleCreateRule}
-                          >
-                            Add
-                          </Button>
-                        </Box>
-                      </Grid>
-                    </Grid>
-                  </Box>
-                )}
-              </div>
-            </Grid>
-
-            <Grid item xs={12} md={5}>
-              <div className={classes.sectionCard}>
-                <Typography
-                  variant="subtitle1"
-                  style={{ fontWeight: 700, marginBottom: 4 }}
-                >
-                  Unclaimed Brownfield Triage ({unclaimedEntities.length})
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="textSecondary"
-                  display="block"
-                  style={{ marginBottom: 12 }}
-                >
-                  Components discovered without an explicit Git owner or
-                  matching rule
-                </Typography>
-
-                <TableContainer style={{ maxHeight: 460 }}>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>Component</TableCell>
-                        <TableCell>GitLab / Namespace</TableCell>
-                        <TableCell align="right">Claim</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {unclaimedEntities.map(entity => (
-                        <TableRow key={entity.metadata.name}>
-                          <TableCell>
-                            <RouterLink
-                              to={`/catalog/default/component/${entity.metadata.name}`}
-                              style={{ fontWeight: 600, textDecoration: 'none' }}
-                            >
-                              {entity.metadata.title ?? entity.metadata.name}
-                            </RouterLink>
-                          </TableCell>
-                          <TableCell>
-                            <Typography
-                              variant="caption"
-                              color="textSecondary"
-                            >
-                              {entity.metadata.annotations?.[
-                                'gitlab.com/project-slug'
-                              ] ??
-                                entity.metadata.annotations?.[
-                                  'backstage.io/kubernetes-namespace'
-                                ] ??
-                                'brownfield'}
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="right">
-                            {canWriteOwnership && (
-                              <Button
-                                size="small"
-                                variant="contained"
-                                color="primary"
-                                startIcon={<AssignmentTurnedInIcon />}
-                                onClick={() => setClaimTargetEntity(entity)}
-                              >
-                                Claim
-                              </Button>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                      {unclaimedEntities.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={3}>
-                            <Typography variant="body2" color="textSecondary">
-                              All catalog components have resolved squad
-                              ownership.
-                            </Typography>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </div>
-            </Grid>
-          </Grid>
-        )}
-
-        {/* ================= TAB 2: ROLES & PERMISSIONS MATRIX ================= */}
-        {tabIndex === 2 && rbacMatrix && (
-          <Grid container spacing={2}>
-            <Grid item xs={12} md={4}>
-              <div className={classes.sectionCard}>
-                <Typography
-                  variant="subtitle1"
-                  style={{ fontWeight: 700, marginBottom: 10 }}
-                >
-                  RBAC Roles ({rbacMatrix.roles.length})
-                </Typography>
-
-                <TableContainer>
-                  <Table size="small" aria-label="RBAC roles list">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>Role</TableCell>
-                        <TableCell>Kind</TableCell>
-                        <TableCell align="right">Action</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {rbacMatrix.roles.map(role => {
-                        const isSelected =
-                          role.roleSlug === selectedRole?.roleSlug;
+                <div className="idp-table-wrap">
+                  <HTMLTable compact striped>
+                    <thead>
+                      <tr>
+                        <th>User</th>
+                        <th>Role</th>
+                        <th>GitLab Handle</th>
+                        {canWriteOrg && (
+                          <th style={{ textAlign: 'right' }}>Action</th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedUnitMembers.map(m => {
+                        const u = userBySlug.get(m.userSlug);
                         return (
-                          <TableRow
-                            key={role.roleSlug}
-                            hover
-                            onClick={() => setSelectedRoleSlug(role.roleSlug)}
-                            className={
-                              isSelected ? classes.unitRowSelected : undefined
-                            }
-                            style={{ cursor: 'pointer' }}
-                          >
-                            <TableCell>
-                              <Typography
-                                variant="body2"
-                                style={{ fontWeight: 600 }}
+                          <tr key={`${m.unitSlug}-${m.userSlug}`}>
+                            <td>
+                              <strong>{u?.displayName ?? m.userSlug}</strong>
+                              <span
+                                className="idp-mono"
+                                style={{
+                                  marginLeft: 6,
+                                  color: 'var(--idp-fg-muted)',
+                                }}
                               >
-                                {role.title}
-                              </Typography>
-                              <Typography
-                                variant="caption"
-                                color="textSecondary"
+                                {u?.email ?? m.userSlug}
+                              </span>
+                            </td>
+                            <td>
+                              <Tag
+                                minimal
+                                intent={
+                                  m.memberRole === 'squad_lead' ||
+                                  m.memberRole === 'tech_lead'
+                                    ? 'primary'
+                                    : 'none'
+                                }
                               >
-                                {role.roleSlug}
-                              </Typography>
-                            </TableCell>
-                            <TableCell>
-                              <Chip
-                                size="small"
-                                variant="outlined"
-                                label={role.isSystem ? 'System' : 'Custom'}
-                              />
-                            </TableCell>
-                            <TableCell align="right">
-                              {!role.isSystem && canWriteRbac && (
-                                <IconButton
+                                {m.memberRole}
+                              </Tag>
+                            </td>
+                            <td className="idp-mono">
+                              {u?.gitlabUsername
+                                ? `@${u.gitlabUsername}`
+                                : '—'}
+                            </td>
+                            {canWriteOrg && (
+                              <td style={{ textAlign: 'right' }}>
+                                <Button
                                   size="small"
-                                  aria-label={`Delete role ${role.roleSlug}`}
-                                  onClick={e => {
-                                    e.stopPropagation();
-                                    handleDeleteRole(role.roleSlug);
-                                  }}
-                                >
-                                  <DeleteOutlineIcon fontSize="small" />
-                                </IconButton>
-                              )}
-                            </TableCell>
-                          </TableRow>
+                                  variant="minimal"
+                                  intent="danger"
+                                  icon="trash"
+                                  aria-label={`Remove ${m.userSlug}`}
+                                  onClick={() =>
+                                    handleRemoveMembership(
+                                      m.unitSlug,
+                                      m.userSlug,
+                                    )
+                                  }
+                                />
+                              </td>
+                            )}
+                          </tr>
                         );
                       })}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
+                      {selectedUnitMembers.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={4}
+                            style={{
+                              textAlign: 'center',
+                              padding: 14,
+                              color: 'var(--idp-fg-muted)',
+                            }}
+                          >
+                            No members assigned to this unit yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </HTMLTable>
+                </div>
+              </SectionCard>
+            </Section>
 
-                {canWriteRbac && (
-                  <Box mt={2} pt={2} borderTop="1px solid #E5E7EB">
-                    <Typography
-                      variant="subtitle2"
-                      style={{ fontWeight: 700, marginBottom: 8 }}
-                    >
-                      Create Custom Role
-                    </Typography>
-                    <Box
-                      display="flex"
-                      flexDirection="column"
-                      style={{ gap: 8 }}
-                    >
-                      <TextField
-                        variant="outlined"
-                        size="small"
-                        label="Role Title"
-                        placeholder="e.g. Release Manager"
-                        value={newRoleTitle}
-                        onChange={e => setNewRoleTitle(e.target.value)}
-                      />
-                      <TextField
-                        variant="outlined"
-                        size="small"
-                        label="Description"
-                        placeholder="Optional role purpose"
-                        value={newRoleDescription}
-                        onChange={e => setNewRoleDescription(e.target.value)}
-                      />
-                      <Button
-                        variant="contained"
-                        color="primary"
-                        startIcon={<AddIcon />}
-                        onClick={handleCreateRole}
-                      >
-                        Create Role
-                      </Button>
-                    </Box>
-                  </Box>
-                )}
-              </div>
-
-              {selectedRole && (
-                <div className={classes.sectionCard}>
-                  <Typography
-                    variant="subtitle1"
-                    style={{ fontWeight: 700, marginBottom: 4 }}
-                  >
-                    Bound Users & Squads ({selectedRoleSubjects.length})
-                  </Typography>
-                  <Typography
-                    variant="caption"
-                    color="textSecondary"
-                    display="block"
-                    style={{ marginBottom: 10 }}
-                  >
-                    Subjects bound to <strong>{selectedRole.title}</strong>
-                  </Typography>
-
-                  <Box
-                    display="flex"
-                    flexWrap="wrap"
-                    style={{ gap: 6, marginBottom: 12 }}
-                  >
-                    {selectedRoleSubjects.map(sub => (
-                      <Chip
-                        key={sub.subjectRef}
-                        size="small"
-                        label={sub.subjectRef}
-                        onDelete={
-                          canWriteRbac
-                            ? () => handleRemoveSubject(sub.subjectRef)
-                            : undefined
-                        }
-                      />
+            <Section
+              compact
+              title="Entra JIT User Directory & GitLab Identity Mapping"
+              rightElement={
+                <InputGroup
+                  size="small"
+                  leftIcon="search"
+                  placeholder="Search users..."
+                  value={userSearch}
+                  onChange={e => setUserSearch(e.target.value)}
+                />
+              }
+            >
+              <div className="idp-table-wrap" style={{ border: 0 }}>
+                <HTMLTable compact interactive striped>
+                  <thead>
+                    <tr>
+                      <th>User</th>
+                      <th>Email</th>
+                      <th>Entra OID</th>
+                      <th>GitLab</th>
+                      <th>Status</th>
+                      {canWriteOrg && (
+                        <th style={{ textAlign: 'right' }}>Map</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredUsers.map(u => (
+                      <tr key={u.userSlug}>
+                        <td>
+                          <strong>{u.displayName}</strong>{' '}
+                          <span
+                            className="idp-mono"
+                            style={{ color: 'var(--idp-fg-muted)' }}
+                          >
+                            ({u.userSlug})
+                          </span>
+                        </td>
+                        <td>{u.email ?? '—'}</td>
+                        <td className="idp-mono">
+                          {u.entraOid ? `${u.entraOid.slice(0, 12)}…` : '—'}
+                        </td>
+                        <td className="idp-mono">
+                          {u.gitlabUsername ? `@${u.gitlabUsername}` : '—'}
+                        </td>
+                        <td>
+                          <Tag
+                            minimal
+                            intent={u.enabled ? 'success' : 'danger'}
+                          >
+                            {u.enabled ? 'Enabled' : 'Disabled'}
+                          </Tag>
+                        </td>
+                        {canWriteOrg && (
+                          <td style={{ textAlign: 'right' }}>
+                            <Button
+                              size="small"
+                              variant="minimal"
+                              icon="edit"
+                              onClick={() => {
+                                setEditingUser(u);
+                                setUserGitlabHandle(u.gitlabUsername ?? '');
+                                setUserEnabled(u.enabled);
+                              }}
+                            />
+                          </td>
+                        )}
+                      </tr>
                     ))}
-                    {selectedRoleSubjects.length === 0 && (
-                      <Typography variant="body2" color="textSecondary">
-                        No users or groups bound to this role yet.
-                      </Typography>
-                    )}
-                  </Box>
+                  </tbody>
+                </HTMLTable>
+              </div>
+            </Section>
+          </div>
+        </div>
+      )}
 
+      {/* TAB 2: OWNERSHIP & TRIAGE */}
+      {activeTab === 'ownership' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Section
+            compact
+            title={`Deterministic Ownership Rules (${rules.length})`}
+            subtitle="Evaluated by OwnershipResolutionProcessor in ascending priority order"
+            rightElement={
+              canWriteOwnership ? (
+                <Button
+                  size="small"
+                  intent="primary"
+                  icon="plus"
+                  onClick={() => {
+                    setRuleDraft({
+                      matchType: 'gitlab_path_glob',
+                      pattern: '',
+                      ownerUnitSlug:
+                        units.find(u => u.unitType === 'squad')?.slug ?? '',
+                      systemSlug: systems[0]?.slug ?? '',
+                      contributorRefsText: '',
+                      priority: 100,
+                    });
+                    setRuleDialogOpen(true);
+                  }}
+                >
+                  Add Ownership Rule
+                </Button>
+              ) : undefined
+            }
+          >
+            <div className="idp-table-wrap" style={{ border: 0 }}>
+              <HTMLTable compact striped>
+                <thead>
+                  <tr>
+                    <th>Priority</th>
+                    <th>Match Type</th>
+                    <th>Pattern</th>
+                    <th>Owner Squad</th>
+                    <th>System</th>
+                    <th>Contributors</th>
+                    {canWriteOwnership && (
+                      <th style={{ textAlign: 'right' }}>Actions</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rules.map(rule => (
+                    <tr key={rule.id}>
+                      <td>
+                        <Tag minimal>{rule.priority}</Tag>
+                      </td>
+                      <td className="idp-mono">{rule.matchType}</td>
+                      <td className="idp-mono">{rule.pattern}</td>
+                      <td>{rule.ownerUnitSlug ?? '—'}</td>
+                      <td>{rule.systemSlug ?? '—'}</td>
+                      <td className="idp-mono">
+                        {(rule.contributorRefs ?? []).join(', ') || '—'}
+                      </td>
+                      {canWriteOwnership && (
+                        <td style={{ textAlign: 'right' }}>
+                          <Button
+                            size="small"
+                            variant="minimal"
+                            intent="danger"
+                            icon="trash"
+                            onClick={() => handleDeleteRule(rule.id)}
+                          />
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                  {rules.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        style={{
+                          textAlign: 'center',
+                          padding: 16,
+                          color: 'var(--idp-fg-muted)',
+                        }}
+                      >
+                        No ownership rules configured yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </HTMLTable>
+            </div>
+          </Section>
+
+          <Section
+            compact
+            title={`Unmatched / Unassigned Triage Queue (${unmatchedEntities.length})`}
+          >
+            <div className="idp-table-wrap" style={{ border: 0 }}>
+              <HTMLTable compact interactive striped>
+                <thead>
+                  <tr>
+                    <th>Component</th>
+                    <th>System</th>
+                    <th>GitLab Path / Namespace</th>
+                    <th>Current Owner</th>
+                    {canWriteOwnership && (
+                      <th style={{ textAlign: 'right' }}>Claim</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {unmatchedEntities.slice(0, 60).map(ent => {
+                    const ann = ent.metadata.annotations ?? {};
+                    return (
+                      <tr key={ent.metadata.name}>
+                        <td>
+                          <RouterLink
+                            to={`/catalog/default/component/${encodeURIComponent(
+                              ent.metadata.name,
+                            )}`}
+                            className="idp-link"
+                          >
+                            {ent.metadata.name}
+                          </RouterLink>
+                        </td>
+                        <td>{String(ent.spec?.system ?? '—')}</td>
+                        <td className="idp-mono">
+                          {ann['gitlab.com/project-slug'] ||
+                            ann['idp.internal/k8s-namespace'] ||
+                            '—'}
+                        </td>
+                        <td>{String(ent.spec?.owner ?? 'unassigned')}</td>
+                        {canWriteOwnership && (
+                          <td style={{ textAlign: 'right' }}>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              intent="primary"
+                              icon="endorsed"
+                              onClick={() => {
+                                setClaimTargetName(ent.metadata.name);
+                                setClaimOwnerUnit(
+                                  units.find(u => u.unitType === 'squad')
+                                    ?.slug ?? '',
+                                );
+                                setClaimSystemSlug(systems[0]?.slug ?? '');
+                              }}
+                            >
+                              Claim
+                            </Button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                  {unmatchedEntities.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        style={{
+                          textAlign: 'center',
+                          padding: 16,
+                          color: 'var(--idp-fg-muted)',
+                        }}
+                      >
+                        All catalog components have resolved squad ownership.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </HTMLTable>
+            </div>
+          </Section>
+        </div>
+      )}
+
+      {/* TAB 3: ROLES & PERMISSIONS MATRIX */}
+      {activeTab === 'rbac' && rbacMatrix && (
+        <div>
+          <Callout
+            intent="primary"
+            icon="shield"
+            style={{ marginBottom: 12, fontSize: 12 }}
+          >
+            Non-overridable guardrails active: Unauthenticated deny, Production
+            environment mutations blocked (SRS NFR-SEC-021), and{' '}
+            <code>secret.destroy</code> permanently denied.
+          </Callout>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'minmax(240px, 1fr) minmax(0, 3fr)',
+              gap: 12,
+              alignItems: 'start',
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <Section
+                compact
+                title="Roles"
+                rightElement={
+                  canWriteRbac ? (
+                    <Button
+                      size="small"
+                      intent="primary"
+                      icon="plus"
+                      onClick={() => setRoleDialogOpen(true)}
+                    >
+                      New Role
+                    </Button>
+                  ) : undefined
+                }
+              >
+                <div className="idp-table-wrap" style={{ border: 0 }}>
+                  <HTMLTable compact interactive>
+                    <tbody>
+                      {rbacMatrix.roles.map(role => (
+                        <tr
+                          key={role.roleSlug}
+                          className={
+                            role.roleSlug === selectedRoleSlug
+                              ? 'idp-table-row--selected'
+                              : undefined
+                          }
+                          onClick={() => setSelectedRoleSlug(role.roleSlug)}
+                        >
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{role.title}</div>
+                            <div
+                              className="idp-mono"
+                              style={{ color: 'var(--idp-fg-muted)' }}
+                            >
+                              {role.roleSlug}
+                            </div>
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            {role.isSystem ? (
+                              <Tag minimal>System</Tag>
+                            ) : (
+                              canWriteRbac && (
+                                <Button
+                                  size="small"
+                                  variant="minimal"
+                                  intent="danger"
+                                  icon="trash"
+                                  onClick={e => {
+                                    e.stopPropagation();
+                                    governanceApi
+                                      .deleteRole(role.roleSlug)
+                                      .then(() => loadAll());
+                                  }}
+                                />
+                              )
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </HTMLTable>
+                </div>
+              </Section>
+
+              <Section
+                compact
+                title={`Assigned Subjects (${selectedRoleSubjects.length})`}
+              >
+                <SectionCard padded>
                   {canWriteRbac && (
-                    <Box display="flex" style={{ gap: 8 }}>
-                      <TextField
-                        variant="outlined"
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: 6,
+                        marginBottom: 8,
+                      }}
+                    >
+                      <InputGroup
                         size="small"
-                        fullWidth
-                        label="Subject Entity Ref"
-                        placeholder="group:default/payment-platform or user:default/alice"
+                        fill
+                        placeholder="group:default/squad or user:default/alice"
                         value={newSubjectRef}
                         onChange={e => setNewSubjectRef(e.target.value)}
                       />
                       <Button
-                        variant="contained"
-                        color="primary"
-                        onClick={handleAddSubject}
+                        size="small"
+                        variant="outlined"
+                        onClick={handleAddRoleSubject}
+                        disabled={!newSubjectRef.trim() || busy}
                       >
                         Bind
                       </Button>
-                    </Box>
+                    </div>
                   )}
-                </div>
-              )}
-            </Grid>
-
-            <Grid item xs={12} md={8}>
-              {selectedRole && (
-                <div className={classes.sectionCard}>
-                  <Box
-                    display="flex"
-                    justifyContent="space-between"
-                    alignItems="center"
-                    flexWrap="wrap"
-                    mb={1.5}
-                    style={{ gap: 10 }}
-                  >
-                    <Box>
-                      <Typography
-                        variant="subtitle1"
-                        style={{ fontWeight: 700 }}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                    {selectedRoleSubjects.map(sub => (
+                      <Tag
+                        key={sub.subjectRef}
+                        minimal
+                        className="idp-mono"
+                        onRemove={
+                          canWriteRbac
+                            ? () => handleRemoveRoleSubject(sub.subjectRef)
+                            : undefined
+                        }
                       >
-                        2D Permission Matrix — {selectedRole.title}
-                      </Typography>
-                      <Typography variant="caption" color="textSecondary">
-                        {selectedRole.description ??
-                          'Configure Allow, Owner Squad + Contributors, or Explicit Deny per plugin permission'}
-                      </Typography>
-                    </Box>
-
-                    <Box display="flex" alignItems="center" style={{ gap: 8 }}>
-                      <TextField
-                        variant="outlined"
-                        size="small"
-                        placeholder="Filter permissions…"
-                        value={permissionSearch}
-                        onChange={e => setPermissionSearch(e.target.value)}
-                      />
-                      {canWriteRbac && (
-                        <Button
-                          variant="contained"
-                          color="primary"
-                          startIcon={<SaveIcon />}
-                          disabled={!policiesDirty || savingPolicies}
-                          onClick={handleSaveRolePolicies}
-                        >
-                          {savingPolicies ? 'Saving…' : 'Save Policies'}
-                        </Button>
-                      )}
-                    </Box>
-                  </Box>
-
-                  <div className={classes.guardrailBanner}>
-                    <SecurityIcon fontSize="small" />
-                    <span>
-                      <strong>Layer-0 Hard Safety Invariants:</strong>{' '}
-                      Unauthenticated requests, production runtime mutations,
-                      and <code>secret.destroy</code> are permanently blocked
-                      and cannot be overridden by role policies.
-                    </span>
+                        {sub.subjectRef}
+                      </Tag>
+                    ))}
+                    {selectedRoleSubjects.length === 0 && (
+                      <span style={{ color: 'var(--idp-fg-muted)' }}>
+                        No groups or users bound to this role.
+                      </span>
+                    )}
                   </div>
+                </SectionCard>
+              </Section>
+            </div>
 
-                  {Array.from(permissionsByPlugin.entries()).map(
-                    ([pluginId, perms]) => (
-                      <Box key={pluginId} mb={2}>
-                        <Typography
-                          variant="overline"
-                          style={{
-                            fontWeight: 700,
-                            color: '#4F46E5',
-                            letterSpacing: '0.08em',
-                          }}
-                        >
-                          Plugin: {pluginId} ({perms.length})
-                        </Typography>
-
-                        <TableContainer>
-                          <Table
-                            size="small"
-                            aria-label={`Permissions for ${pluginId}`}
-                          >
-                            <TableHead>
-                              <TableRow>
-                                <TableCell>Permission</TableCell>
-                                <TableCell>Action</TableCell>
-                                <TableCell align="right">
-                                  Policy Effect
-                                </TableCell>
-                              </TableRow>
-                            </TableHead>
-                            <TableBody>
-                              {perms.map(perm => {
-                                const current =
-                                  draftPolicies[perm.name] ?? 'inherit';
-                                return (
-                                  <TableRow key={perm.name}>
-                                    <TableCell>
-                                      <Typography
-                                        variant="body2"
-                                        style={{
-                                          fontWeight: 600,
-                                          fontFamily: 'monospace',
-                                        }}
-                                      >
-                                        {perm.name}
-                                      </Typography>
-                                      {perm.description && (
-                                        <Typography
-                                          variant="caption"
-                                          color="textSecondary"
-                                        >
-                                          {perm.description}
-                                        </Typography>
-                                      )}
-                                    </TableCell>
-                                    <TableCell>
-                                      <Chip
-                                        size="small"
-                                        variant="outlined"
-                                        label={perm.action ?? 'access'}
-                                      />
-                                    </TableCell>
-                                    <TableCell align="right">
-                                      <div className={classes.effectGroup}>
-                                        <Button
-                                          size="small"
-                                          disabled={!canWriteRbac}
-                                          className={`${classes.effectBtn} ${
-                                            current === 'inherit'
-                                              ? classes.effectInherit
-                                              : ''
-                                          }`}
-                                          onClick={() =>
-                                            handleSetPermissionEffect(
-                                              perm.name,
-                                              'inherit',
-                                            )
-                                          }
-                                        >
-                                          Default
-                                        </Button>
-
-                                        <Button
-                                          size="small"
-                                          disabled={!canWriteRbac}
-                                          aria-label={`Allow ${perm.name}`}
-                                          className={`${classes.effectBtn} ${
-                                            current === 'allow'
-                                              ? classes.effectAllow
-                                              : ''
-                                          }`}
-                                          onClick={() =>
-                                            handleSetPermissionEffect(
-                                              perm.name,
-                                              'allow',
-                                            )
-                                          }
-                                        >
-                                          Allow
-                                        </Button>
-
-                                        {perm.supportsConditionalOwner && (
-                                          <Button
-                                            size="small"
-                                            disabled={!canWriteRbac}
-                                            aria-label={`Owner Squad Only ${perm.name}`}
-                                            className={`${classes.effectBtn} ${
-                                              current === 'conditional_owner'
-                                                ? classes.effectConditional
-                                                : ''
-                                            }`}
-                                            onClick={() =>
-                                              handleSetPermissionEffect(
-                                                perm.name,
-                                                'conditional_owner',
-                                              )
-                                            }
-                                          >
-                                            Owner Squad Only
-                                          </Button>
-                                        )}
-
-                                        <Button
-                                          size="small"
-                                          disabled={!canWriteRbac}
-                                          aria-label={`Deny ${perm.name}`}
-                                          className={`${classes.effectBtn} ${
-                                            current === 'deny'
-                                              ? classes.effectDeny
-                                              : ''
-                                          }`}
-                                          onClick={() =>
-                                            handleSetPermissionEffect(
-                                              perm.name,
-                                              'deny',
-                                            )
-                                          }
-                                        >
-                                          Deny
-                                        </Button>
-                                      </div>
-                                    </TableCell>
-                                  </TableRow>
-                                );
-                              })}
-                            </TableBody>
-                          </Table>
-                        </TableContainer>
-                      </Box>
-                    ),
+            <Section
+              compact
+              title={`2D Permission Matrix — ${
+                selectedRole?.title ?? selectedRoleSlug
+              }`}
+              subtitle={selectedRole?.description ?? undefined}
+              rightElement={
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <HTMLSelect
+                    aria-label="Filter permissions by plugin"
+                    value={permPluginFilter}
+                    onChange={e => setPermPluginFilter(e.target.value)}
+                  >
+                    <option value="all">All Plugins</option>
+                    {availablePlugins.map(pid => (
+                      <option key={pid} value={pid}>
+                        {pid}
+                      </option>
+                    ))}
+                  </HTMLSelect>
+                  {canWriteRbac && (
+                    <Button
+                      size="small"
+                      intent="primary"
+                      icon="floppy-disk"
+                      disabled={!policiesDirty || busy}
+                      onClick={handleSaveRolePolicies}
+                    >
+                      Save Policies
+                    </Button>
                   )}
                 </div>
-              )}
-            </Grid>
-          </Grid>
-        )}
-
-        {/* ================= TAB 3: AUDIT LOGS ================= */}
-        {tabIndex === 3 && (
-          <div className={classes.sectionCard}>
-            <Box
-              display="flex"
-              justifyContent="space-between"
-              alignItems="center"
-              flexWrap="wrap"
-              mb={2}
-              style={{ gap: 10 }}
+              }
             >
-              <Typography variant="subtitle1" style={{ fontWeight: 700 }}>
-                Platform Audit Events ({filteredAuditEvents.length})
-              </Typography>
+              <div className="idp-table-wrap" style={{ border: 0 }}>
+                <HTMLTable compact striped>
+                  <thead>
+                    <tr>
+                      <th>Plugin</th>
+                      <th>Permission</th>
+                      <th>Scope / Resource</th>
+                      <th style={{ textAlign: 'right' }}>Effect</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {groupedPermissions.flatMap(([pluginId, perms]) =>
+                      perms.map(perm => {
+                        const current = draftPolicies[perm.name] ?? 'inherit';
+                        const setEffect = (
+                          next: RbacPolicyEffect | 'inherit',
+                        ) => {
+                          if (!canWriteRbac) return;
+                          setDraftPolicies(prev => ({
+                            ...prev,
+                            [perm.name]: next,
+                          }));
+                          setPoliciesDirty(true);
+                        };
 
-              <Box display="flex" flexWrap="wrap" style={{ gap: 8 }}>
-                <TextField
-                  variant="outlined"
+                        return (
+                          <tr key={perm.name}>
+                            <td>
+                              <Tag minimal>{pluginId}</Tag>
+                            </td>
+                            <td>
+                              <div
+                                className="idp-mono"
+                                style={{ fontWeight: 600 }}
+                              >
+                                {perm.name}
+                              </div>
+                              {perm.description && (
+                                <div
+                                  style={{
+                                    fontSize: 11,
+                                    color: 'var(--idp-fg-muted)',
+                                  }}
+                                >
+                                  {perm.description}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              {perm.resourceType ? (
+                                <Tag minimal intent="primary">
+                                  {perm.resourceType}
+                                </Tag>
+                              ) : (
+                                <span style={{ color: 'var(--idp-fg-muted)' }}>
+                                  global
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              <ButtonGroup size="small">
+                                <Button
+                                  size="small"
+                                  active={current === 'inherit'}
+                                  disabled={!canWriteRbac}
+                                  onClick={() => setEffect('inherit')}
+                                >
+                                  Inherit
+                                </Button>
+                                <Button
+                                  size="small"
+                                  active={current === 'allow'}
+                                  intent={
+                                    current === 'allow' ? 'success' : 'none'
+                                  }
+                                  disabled={!canWriteRbac}
+                                  aria-label={`Allow ${perm.name}`}
+                                  onClick={() => setEffect('allow')}
+                                >
+                                  Global Allow
+                                </Button>
+                                {perm.supportsConditionalOwner && (
+                                  <Button
+                                    size="small"
+                                    active={current === 'conditional_owner'}
+                                    intent={
+                                      current === 'conditional_owner'
+                                        ? 'primary'
+                                        : 'none'
+                                    }
+                                    disabled={!canWriteRbac}
+                                    aria-label={`Owner Squad Only ${perm.name}`}
+                                    onClick={() =>
+                                      setEffect('conditional_owner')
+                                    }
+                                  >
+                                    Owner Squad Only
+                                  </Button>
+                                )}
+                                <Button
+                                  size="small"
+                                  active={current === 'deny'}
+                                  intent={
+                                    current === 'deny' ? 'danger' : 'none'
+                                  }
+                                  disabled={!canWriteRbac}
+                                  aria-label={`Deny ${perm.name}`}
+                                  onClick={() => setEffect('deny')}
+                                >
+                                  Deny
+                                </Button>
+                              </ButtonGroup>
+                            </td>
+                          </tr>
+                        );
+                      }),
+                    )}
+                  </tbody>
+                </HTMLTable>
+              </div>
+            </Section>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: AUDIT LOGS */}
+      {activeTab === 'audit' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Section
+            compact
+            title="Platform & Governance Audit Trail"
+            rightElement={
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <InputGroup
                   size="small"
-                  placeholder="Filter by actor…"
+                  leftIcon="person"
+                  placeholder="Filter actor..."
                   value={auditActorFilter}
                   onChange={e => setAuditActorFilter(e.target.value)}
                 />
-                <TextField
-                  variant="outlined"
+                <InputGroup
                   size="small"
-                  placeholder="Filter by action…"
+                  leftIcon="filter"
+                  placeholder="Filter action..."
                   value={auditActionFilter}
                   onChange={e => setAuditActionFilter(e.target.value)}
                 />
-                <Select
-                  variant="outlined"
+                <HTMLSelect
+                  aria-label="Filter audit result"
                   value={auditResultFilter}
-                  onChange={e => setAuditResultFilter(String(e.target.value))}
-                  style={{ height: 40, minWidth: 130 }}
+                  onChange={e => setAuditResultFilter(e.target.value)}
                 >
-                  <MenuItem value="all">All Results</MenuItem>
-                  <MenuItem value="SUCCESS">SUCCESS</MenuItem>
-                  <MenuItem value="DENIED">DENIED</MenuItem>
-                  <MenuItem value="FAILURE">FAILURE</MenuItem>
-                </Select>
-              </Box>
-            </Box>
-
-            <TableContainer>
-              <Table size="small" aria-label="Audit events table">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Occurred At</TableCell>
-                    <TableCell>Actor</TableCell>
-                    <TableCell>Action</TableCell>
-                    <TableCell>Resource</TableCell>
-                    <TableCell>Env</TableCell>
-                    <TableCell>Result</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {filteredAuditEvents.map(ev => (
-                    <TableRow key={ev.eventId}>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        {ev.occurredAt}
-                      </TableCell>
-                      <TableCell>
-                        <code>{ev.actor}</code>
-                      </TableCell>
-                      <TableCell style={{ fontWeight: 600 }}>
-                        {ev.action}
-                      </TableCell>
-                      <TableCell>
-                        {ev.resourceType}:{ev.resourceId}
-                      </TableCell>
-                      <TableCell>{ev.environment}</TableCell>
-                      <TableCell>
-                        <Chip
-                          size="small"
-                          label={ev.result}
-                          style={{
-                            backgroundColor:
-                              ev.result === 'SUCCESS'
-                                ? '#ECFDF5'
-                                : '#FEF2F2',
-                            color:
-                              ev.result === 'SUCCESS'
-                                ? '#047857'
-                                : '#B91C1C',
-                            fontWeight: 600,
-                          }}
-                        />
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  <option value="all">All Results</option>
+                  <option value="SUCCESS">SUCCESS</option>
+                  <option value="DENIED">DENIED</option>
+                  <option value="FAILURE">FAILURE</option>
+                </HTMLSelect>
+              </div>
+            }
+          >
+            <div className="idp-table-wrap" style={{ border: 0 }}>
+              <HTMLTable compact interactive striped>
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>Actor</th>
+                    <th>Action</th>
+                    <th>Target Resource</th>
+                    <th>Environment</th>
+                    <th>Result</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredAuditEvents.map(ev => {
+                    let resultIntent: Intent = Intent.DANGER;
+                    if (ev.result === 'SUCCESS') resultIntent = Intent.SUCCESS;
+                    else if (ev.result === 'DENIED') {
+                      resultIntent = Intent.WARNING;
+                    }
+                    return (
+                      <tr
+                        key={ev.eventId}
+                        onClick={() => setPreviewAuditEvent(ev)}
+                      >
+                        <td className="idp-mono" style={{ whiteSpace: 'nowrap' }}>
+                          {ev.occurredAt}
+                        </td>
+                        <td className="idp-mono">{ev.actor}</td>
+                        <td className="idp-mono" style={{ fontWeight: 600 }}>
+                          {ev.action}
+                        </td>
+                        <td className="idp-mono">
+                          {ev.resourceType}:{ev.resourceId}
+                        </td>
+                        <td>{ev.environment}</td>
+                        <td>
+                          <Tag minimal intent={resultIntent}>
+                            {ev.result}
+                          </Tag>
+                        </td>
+                      </tr>
+                    );
+                  })}
                   {filteredAuditEvents.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={6}>
-                        <Typography variant="body2" color="textSecondary">
-                          No audit events match the active filters.
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
+                    <tr>
+                      <td
+                        colSpan={6}
+                        style={{
+                          textAlign: 'center',
+                          padding: 16,
+                          color: 'var(--idp-fg-muted)',
+                        }}
+                      >
+                        No audit events matched the selected filters.
+                      </td>
+                    </tr>
                   )}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                </tbody>
+              </HTMLTable>
+            </div>
+          </Section>
+
+          {migrationRuns.length > 0 && (
+            <Section compact title="Legacy Portal Migration Runs">
+              <div className="idp-table-wrap" style={{ border: 0 }}>
+                <HTMLTable compact striped>
+                  <thead>
+                    <tr>
+                      <th>Run Key</th>
+                      <th>Status</th>
+                      <th>Started</th>
+                      <th>Completed</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {migrationRuns.map(run => (
+                      <tr key={run.runId}>
+                        <td className="idp-mono">{run.runId}</td>
+                        <td>
+                          <Tag minimal>{run.status}</Tag>
+                        </td>
+                        <td className="idp-mono">{run.startedAt}</td>
+                        <td className="idp-mono">{run.finishedAt ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </HTMLTable>
+              </div>
+            </Section>
+          )}
+        </div>
+      )}
+
+      {/* Audit Event Inspector Drawer */}
+      <Drawer
+        isOpen={Boolean(previewAuditEvent)}
+        onClose={() => setPreviewAuditEvent(null)}
+        size="460px"
+        title={
+          previewAuditEvent
+            ? `Audit Event · ${previewAuditEvent.action}`
+            : 'Audit Event'
+        }
+        icon="history"
+      >
+        {previewAuditEvent && (
+          <div className="idp-drawer-body">
+            <Section compact title="Event Envelope">
+              <SectionCard padded>
+                <div className="idp-kv-grid">
+                  <div className="idp-kv-key">Event ID</div>
+                  <div className="idp-kv-val idp-mono">
+                    {previewAuditEvent.eventId}
+                  </div>
+                  <div className="idp-kv-key">Timestamp</div>
+                  <div className="idp-kv-val idp-mono">
+                    {previewAuditEvent.occurredAt}
+                  </div>
+                  <div className="idp-kv-key">Actor</div>
+                  <div className="idp-kv-val idp-mono">
+                    {previewAuditEvent.actor}
+                  </div>
+                  <div className="idp-kv-key">Resource</div>
+                  <div className="idp-kv-val idp-mono">
+                    {previewAuditEvent.resourceType}:
+                    {previewAuditEvent.resourceId}
+                  </div>
+                  <div className="idp-kv-key">Environment</div>
+                  <div className="idp-kv-val">
+                    {previewAuditEvent.environment}
+                  </div>
+                  <div className="idp-kv-key">Correlation ID</div>
+                  <div className="idp-kv-val idp-mono">
+                    {previewAuditEvent.correlationId}
+                  </div>
+                </div>
+              </SectionCard>
+            </Section>
+            <Divider style={{ margin: '12px 0' }} />
+            <Section compact title="Raw Event Payload">
+              <SectionCard padded>
+                <Pre style={{ margin: 0, fontSize: 11.5, overflow: 'auto' }}>
+                  {JSON.stringify(previewAuditEvent, null, 2)}
+                </Pre>
+              </SectionCard>
+            </Section>
           </div>
         )}
+      </Drawer>
 
-        {/* Edit User Identity Dialog */}
-        <Dialog
-          open={Boolean(editingUser)}
-          onClose={() => setEditingUser(null)}
-          maxWidth="xs"
-          fullWidth
-        >
-          <DialogTitle>
-            Link User Identity — {editingUser?.displayName}
-          </DialogTitle>
-          <DialogContent>
-            <Box
-              display="flex"
-              flexDirection="column"
-              style={{ gap: 12 }}
-              mt={1}
+      {/* Dialog: Create/Edit Org Unit */}
+      <Dialog
+        isOpen={unitDialogOpen}
+        onClose={() => setUnitDialogOpen(false)}
+        title="Upsert Org Unit / Squad"
+        icon="diagram-tree"
+      >
+        <DialogBody>
+          <FormGroup label="Unit Slug (e.g. payment-platform)">
+            <InputGroup
+              value={unitDraft.slug}
+              onChange={e =>
+                setUnitDraft(d => ({ ...d, slug: e.target.value }))
+              }
+            />
+          </FormGroup>
+          <FormGroup label="Display Title">
+            <InputGroup
+              value={unitDraft.title}
+              onChange={e =>
+                setUnitDraft(d => ({ ...d, title: e.target.value }))
+              }
+            />
+          </FormGroup>
+          <FormGroup label="Unit Type">
+            <HTMLSelect
+              fill
+              value={unitDraft.unitType}
+              onChange={e =>
+                setUnitDraft(d => ({
+                  ...d,
+                  unitType: e.target.value as OrgUnitType,
+                }))
+              }
             >
-              <TextField
-                variant="outlined"
-                size="small"
-                fullWidth
-                label="Email (Entra UPN)"
-                value={editUserEmail}
-                onChange={e => setEditUserEmail(e.target.value)}
-              />
-              <TextField
-                variant="outlined"
-                size="small"
-                fullWidth
-                label="GitLab Username"
-                placeholder="e.g. nguyenvana"
-                value={editUserGitlab}
-                onChange={e => setEditUserGitlab(e.target.value)}
-              />
-              <FormControlLabel
-                control={
-                  <Switch
-                    color="primary"
-                    checked={editUserEnabled}
-                    onChange={e => setEditUserEnabled(e.target.checked)}
-                  />
-                }
-                label="Account Enabled for IDP Sign-In"
-              />
-            </Box>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setEditingUser(null)}>Cancel</Button>
-            <Button
-              variant="contained"
-              color="primary"
-              onClick={handleSaveUserIdentity}
-            >
-              Save Mapping
-            </Button>
-          </DialogActions>
-        </Dialog>
+              <option value="division">division</option>
+              <option value="department">department</option>
+              <option value="squad">squad</option>
+            </HTMLSelect>
+          </FormGroup>
+          <FormGroup label="Parent Unit Slug">
+            <InputGroup
+              value={unitDraft.parentSlug}
+              onChange={e =>
+                setUnitDraft(d => ({ ...d, parentSlug: e.target.value }))
+              }
+            />
+          </FormGroup>
+          <FormGroup label="Default Domain Slug">
+            <InputGroup
+              value={unitDraft.defaultDomainSlug}
+              onChange={e =>
+                setUnitDraft(d => ({
+                  ...d,
+                  defaultDomainSlug: e.target.value,
+                }))
+              }
+            />
+          </FormGroup>
+        </DialogBody>
+        <DialogFooter
+          actions={
+            <>
+              <Button onClick={() => setUnitDialogOpen(false)}>Cancel</Button>
+              <Button
+                intent="primary"
+                disabled={busy}
+                onClick={handleSaveUnit}
+              >
+                Save Unit
+              </Button>
+            </>
+          }
+        />
+      </Dialog>
 
-        {/* Claim Unclaimed Component Dialog */}
-        <Dialog
-          open={Boolean(claimTargetEntity)}
-          onClose={() => setClaimTargetEntity(null)}
-          maxWidth="xs"
-          fullWidth
-        >
-          <DialogTitle>
-            Claim {claimTargetEntity?.metadata.name}
-          </DialogTitle>
-          <DialogContent>
-            <Box
-              display="flex"
-              flexDirection="column"
-              style={{ gap: 12 }}
-              mt={1}
-            >
-              <FormControl variant="outlined" size="small" fullWidth>
-                <InputLabel id="claim-squad-label">Owner Squad</InputLabel>
-                <Select
-                  labelId="claim-squad-label"
-                  label="Owner Squad"
-                  value={claimSquadSlug}
-                  onChange={e => setClaimSquadSlug(String(e.target.value))}
-                >
-                  {units.map(u => (
-                    <MenuItem key={u.slug} value={u.slug}>
-                      {u.title} ({u.unitType})
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+      {/* Dialog: Edit User Mapping */}
+      <Dialog
+        isOpen={Boolean(editingUser)}
+        onClose={() => setEditingUser(null)}
+        title={`Edit User Mapping — ${editingUser?.displayName ?? ''}`}
+        icon="person"
+      >
+        <DialogBody>
+          <FormGroup label="GitLab Username">
+            <InputGroup
+              value={userGitlabHandle}
+              onChange={e => setUserGitlabHandle(e.target.value)}
+            />
+          </FormGroup>
+          <Switch
+            label="Account Enabled"
+            checked={userEnabled}
+            onChange={e => setUserEnabled(e.currentTarget.checked)}
+          />
+        </DialogBody>
+        <DialogFooter
+          actions={
+            <>
+              <Button onClick={() => setEditingUser(null)}>Cancel</Button>
+              <Button intent="primary" onClick={handleSaveUserMapping}>
+                Save
+              </Button>
+            </>
+          }
+        />
+      </Dialog>
 
-              <FormControl variant="outlined" size="small" fullWidth>
-                <InputLabel id="claim-system-label">System</InputLabel>
-                <Select
-                  labelId="claim-system-label"
-                  label="System"
-                  value={claimSystemSlug}
-                  onChange={e => setClaimSystemSlug(String(e.target.value))}
-                >
-                  <MenuItem value="">Unassigned</MenuItem>
-                  {systems.map(s => (
-                    <MenuItem key={s.slug} value={s.slug}>
-                      {s.title}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Box>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setClaimTargetEntity(null)}>Cancel</Button>
-            <Button
-              variant="contained"
-              color="primary"
-              onClick={handleConfirmClaim}
+      {/* Dialog: Add Ownership Rule */}
+      <Dialog
+        isOpen={ruleDialogOpen}
+        onClose={() => setRuleDialogOpen(false)}
+        title="Add Deterministic Ownership Rule"
+        icon="endorsed"
+      >
+        <DialogBody>
+          <FormGroup label="Match Type">
+            <HTMLSelect
+              fill
+              value={ruleDraft.matchType}
+              onChange={e =>
+                setRuleDraft(d => ({
+                  ...d,
+                  matchType: e.target.value as OwnershipMatchType,
+                }))
+              }
             >
-              Confirm Claim
-            </Button>
-          </DialogActions>
-        </Dialog>
-      </Content>
-    </Page>
+              <option value="exact_component">exact_component</option>
+              <option value="gitlab_path_glob">gitlab_path_glob</option>
+              <option value="k8s_namespace_glob">k8s_namespace_glob</option>
+              <option value="argocd_project">argocd_project</option>
+            </HTMLSelect>
+          </FormGroup>
+          <FormGroup label="Pattern (e.g. payments/* or uat-pay-*)">
+            <InputGroup
+              value={ruleDraft.pattern}
+              onChange={e =>
+                setRuleDraft(d => ({ ...d, pattern: e.target.value }))
+              }
+            />
+          </FormGroup>
+          <FormGroup label="Owner Squad Slug">
+            <InputGroup
+              value={ruleDraft.ownerUnitSlug}
+              onChange={e =>
+                setRuleDraft(d => ({ ...d, ownerUnitSlug: e.target.value }))
+              }
+            />
+          </FormGroup>
+          <FormGroup label="System Slug">
+            <InputGroup
+              value={ruleDraft.systemSlug}
+              onChange={e =>
+                setRuleDraft(d => ({ ...d, systemSlug: e.target.value }))
+              }
+            />
+          </FormGroup>
+          <FormGroup label="Contributors (comma-separated user:default/...)">
+            <InputGroup
+              value={ruleDraft.contributorRefsText}
+              onChange={e =>
+                setRuleDraft(d => ({
+                  ...d,
+                  contributorRefsText: e.target.value,
+                }))
+              }
+            />
+          </FormGroup>
+          <FormGroup label="Priority (lower runs first)">
+            <InputGroup
+              type="number"
+              value={String(ruleDraft.priority)}
+              onChange={e =>
+                setRuleDraft(d => ({
+                  ...d,
+                  priority: Number(e.target.value),
+                }))
+              }
+            />
+          </FormGroup>
+        </DialogBody>
+        <DialogFooter
+          actions={
+            <>
+              <Button onClick={() => setRuleDialogOpen(false)}>Cancel</Button>
+              <Button intent="primary" onClick={handleCreateRule}>
+                Create Rule
+              </Button>
+            </>
+          }
+        />
+      </Dialog>
+
+      {/* Dialog: Claim Unmatched Workload */}
+      <Dialog
+        isOpen={Boolean(claimTargetName)}
+        onClose={() => setClaimTargetName(null)}
+        title={`Claim Component — ${claimTargetName ?? ''}`}
+        icon="endorsed"
+      >
+        <DialogBody>
+          <FormGroup label="Owner Squad">
+            <HTMLSelect
+              fill
+              value={claimOwnerUnit}
+              onChange={e => setClaimOwnerUnit(e.target.value)}
+            >
+              {units
+                .filter(u => u.unitType === 'squad')
+                .map(u => (
+                  <option key={u.slug} value={u.slug}>
+                    {u.title} ({u.slug})
+                  </option>
+                ))}
+            </HTMLSelect>
+          </FormGroup>
+          <FormGroup label="System (optional)">
+            <HTMLSelect
+              fill
+              value={claimSystemSlug}
+              onChange={e => setClaimSystemSlug(e.target.value)}
+            >
+              <option value="">None</option>
+              {systems.map(s => (
+                <option key={s.slug} value={s.slug}>
+                  {s.title} ({s.slug})
+                </option>
+              ))}
+            </HTMLSelect>
+          </FormGroup>
+        </DialogBody>
+        <DialogFooter
+          actions={
+            <>
+              <Button onClick={() => setClaimTargetName(null)}>Cancel</Button>
+              <Button intent="primary" onClick={handleClaimUnmatched}>
+                Confirm Claim
+              </Button>
+            </>
+          }
+        />
+      </Dialog>
+
+      {/* Dialog: Create Custom Role */}
+      <Dialog
+        isOpen={roleDialogOpen}
+        onClose={() => setRoleDialogOpen(false)}
+        title="Create Custom RBAC Role"
+        icon="shield"
+      >
+        <DialogBody>
+          <FormGroup label="Role Title">
+            <InputGroup
+              value={newRoleTitle}
+              onChange={e => setNewRoleTitle(e.target.value)}
+            />
+          </FormGroup>
+          <FormGroup label="Description">
+            <InputGroup
+              value={newRoleDescription}
+              onChange={e => setNewRoleDescription(e.target.value)}
+            />
+          </FormGroup>
+        </DialogBody>
+        <DialogFooter
+          actions={
+            <>
+              <Button onClick={() => setRoleDialogOpen(false)}>Cancel</Button>
+              <Button intent="primary" onClick={handleCreateRole}>
+                Create Role
+              </Button>
+            </>
+          }
+        />
+      </Dialog>
+    </div>
   );
 };

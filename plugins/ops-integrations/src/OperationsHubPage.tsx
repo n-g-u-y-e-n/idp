@@ -1,26 +1,19 @@
 import { useEffect, useState } from 'react';
 import {
-  Box,
   Button,
+  Callout,
   Card,
-  CardContent,
-  Chip,
-  Grid,
-  MenuItem,
-  Paper,
-  Select,
+  HTMLSelect,
+  HTMLTable,
+  InputGroup,
+  Intent,
+  ProgressBar,
+  Section,
+  SectionCard,
   Tab,
   Tabs,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  TextField,
-  Typography,
-} from '@material-ui/core';
-import { Content, Header, Page, Progress } from '@backstage/core-components';
+  Tag,
+} from '@blueprintjs/core';
 import { useApi } from '@backstage/frontend-plugin-api';
 import { NonProdEnvironment } from '@internal/shared-types';
 import {
@@ -32,9 +25,11 @@ import {
   RedisInstanceHealth,
 } from './api';
 
+type OpsTabId = 'dora' | 'security' | 'logs' | 'redis';
+
 export const OperationsHubPage = () => {
   const api = useApi(opsIntegrationsApiRef);
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState<OpsTabId>('dora');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,8 +38,9 @@ export const OperationsHubPage = () => {
   const [issues, setIssues] = useState<JiraIssueItem[]>([]);
   const [redis, setRedis] = useState<RedisInstanceHealth | null>(null);
 
-  // Unified Non-Prod Logs state
-  const [logSource, setLogSource] = useState<'loki' | 'kibana-esb' | 'splunk'>('loki');
+  const [logSource, setLogSource] = useState<'loki' | 'kibana-esb' | 'splunk'>(
+    'loki',
+  );
   const [logEnv, setLogEnv] = useState<NonProdEnvironment>('uat');
   const [logService, setLogService] = useState('payment-process-api');
   const [logCorrelationId, setLogCorrelationId] = useState('');
@@ -67,7 +63,9 @@ export const OperationsHubPage = () => {
         setRedis(r);
       })
       .catch(err => {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -93,269 +91,289 @@ export const OperationsHubPage = () => {
   };
 
   return (
-    <Page themeId="tool">
-      <Header
-        title="Operations"
-        subtitle="DORA metrics, security findings, logs, and Redis"
-      />
+    <div className="idp-page">
+      <div className="idp-toolbar">
+        <div className="idp-toolbar-left">
+          <h1 className="idp-page-title">Operations Hub</h1>
+          <span className="idp-page-subtitle">
+            DORA delivery metrics, security findings, unified non-prod logs &amp;
+            Redis telemetry
+          </span>
+        </div>
+      </div>
 
-      <Content>
-        {loading && <Progress />}
-        {error && (
-          <Paper variant="outlined" style={{ padding: 12, marginBottom: 16 }}>
-            <Typography color="error" variant="body2">
-              {error}
-            </Typography>
-          </Paper>
-        )}
+      {loading && <ProgressBar intent="primary" />}
+      {error && (
+        <Callout intent="danger" style={{ marginBottom: 12 }}>
+          {error}
+        </Callout>
+      )}
 
+      <div style={{ marginBottom: 12 }}>
         <Tabs
-          value={tab}
-          onChange={(_e, v) => setTab(v)}
-          indicatorColor="primary"
-          textColor="primary"
-          style={{ marginBottom: 16 }}
+          id="idp-ops-tabs"
+          selectedTabId={tab}
+          onChange={id => setTab(id as OpsTabId)}
         >
-          <Tab label="DORA & Jira" />
-          <Tab label="Security" />
-          <Tab label="Logs" />
-          <Tab label="Redis" />
+          <Tab id="dora" title="DORA & Jira" icon="timeline-line-chart" />
+          <Tab id="security" title="Security" icon="warning-sign" />
+          <Tab id="logs" title="Unified Logs" icon="console" />
+          <Tab id="redis" title="Redis Telemetry" icon="database" />
         </Tabs>
+      </div>
 
-        {tab === 0 && dora && (
-          <Box display="flex" flexDirection="column" style={{ gap: 16 }}>
-            <Grid container spacing={2}>
-              {[
-                { label: 'Deploy Frequency', value: `${dora.deploymentFrequencyPerWeek}/wk` },
-                { label: 'Lead Time', value: `${dora.leadTimeHours}h` },
-                { label: 'Change Failure Rate', value: `${dora.changeFailureRatePct}%` },
-                { label: 'MTTR', value: `${dora.mttrMinutes} min` },
-              ].map(card => (
-                <Grid item xs={6} md={3} key={card.label}>
-                  <Card variant="outlined">
-                    <CardContent>
-                      <Typography variant="h5" color="primary">
-                        {card.value}
-                      </Typography>
-                      <Typography variant="caption" color="textSecondary">
-                        {card.label}
-                      </Typography>
-                    </CardContent>
-                  </Card>
-                </Grid>
-              ))}
-            </Grid>
+      {tab === 'dora' && dora && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="idp-kpi-grid">
+            {[
+              {
+                label: 'Deploy Frequency',
+                value: `${dora.deploymentFrequencyPerWeek}/wk`,
+              },
+              { label: 'Lead Time', value: `${dora.leadTimeHours}h` },
+              {
+                label: 'Change Failure Rate',
+                value: `${dora.changeFailureRatePct}%`,
+              },
+              { label: 'MTTR', value: `${dora.mttrMinutes} min` },
+            ].map(card => (
+              <Card key={card.label} className="idp-kpi-card">
+                <div className="idp-kpi-label">{card.label}</div>
+                <div className="idp-kpi-value">{card.value}</div>
+              </Card>
+            ))}
+          </div>
 
-            <Paper variant="outlined" style={{ padding: 16 }}>
-              <Typography variant="h6" gutterBottom>
-                Jira Issues
-              </Typography>
-              <TableContainer style={{ overflowX: 'auto' }}>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Key</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Summary</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Status</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Priority</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Project</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {issues.map(issue => (
-                      <TableRow key={issue.key}>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          <strong>{issue.key}</strong>
-                        </TableCell>
-                        <TableCell>{issue.summary}</TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          <Chip size="small" label={issue.status} />
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          {issue.priority}
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          {issue.project}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            </Paper>
-          </Box>
-        )}
+          <Section compact title={`Jira Issues (${issues.length})`}>
+            <div className="idp-table-wrap" style={{ border: 0 }}>
+              <HTMLTable compact striped>
+                <thead>
+                  <tr>
+                    <th>Key</th>
+                    <th>Summary</th>
+                    <th>Status</th>
+                    <th>Priority</th>
+                    <th>Project</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {issues.map(issue => (
+                    <tr key={issue.key}>
+                      <td className="idp-mono">
+                        <strong>{issue.key}</strong>
+                      </td>
+                      <td>{issue.summary}</td>
+                      <td>
+                        <Tag minimal>{issue.status}</Tag>
+                      </td>
+                      <td>{issue.priority}</td>
+                      <td>{issue.project}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </HTMLTable>
+            </div>
+          </Section>
+        </div>
+      )}
 
-        {tab === 1 && dojo && (
-          <Box display="flex" flexDirection="column" style={{ gap: 16 }}>
-            <Grid container spacing={2}>
-              {[
-                { label: 'Critical', value: dojo.counts.critical },
-                { label: 'High', value: dojo.counts.high },
-                { label: 'Medium', value: dojo.counts.medium },
-                { label: 'Overdue SLA', value: dojo.overdueCount },
-              ].map(c => (
-                <Grid item xs={6} md={3} key={c.label}>
-                  <Card variant="outlined">
-                    <CardContent>
-                      <Typography variant="h5">{c.value}</Typography>
-                      <Typography variant="caption" color="textSecondary">
-                        {c.label}
-                      </Typography>
-                    </CardContent>
-                  </Card>
-                </Grid>
-              ))}
-            </Grid>
+      {tab === 'security' && dojo && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="idp-kpi-grid">
+            {[
+              { label: 'Critical', value: dojo.counts.critical },
+              { label: 'High', value: dojo.counts.high },
+              { label: 'Medium', value: dojo.counts.medium },
+              { label: 'Overdue SLA', value: dojo.overdueCount },
+            ].map(c => (
+              <Card key={c.label} className="idp-kpi-card">
+                <div className="idp-kpi-label">{c.label}</div>
+                <div className="idp-kpi-value">{c.value}</div>
+              </Card>
+            ))}
+          </div>
 
-            <Paper variant="outlined" style={{ padding: 16 }}>
-              <Typography variant="h6" gutterBottom>
-                Findings
-              </Typography>
-              <TableContainer style={{ overflowX: 'auto' }}>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Severity</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Product</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Title</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>CVE</TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>Age</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {dojo.findings.map(f => (
-                      <TableRow key={f.id}>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          <Chip size="small" label={f.severity} />
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          {f.product}
-                        </TableCell>
-                        <TableCell>{f.title}</TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          {f.cve ?? '—'}
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          {f.ageDays}d {f.overdue ? '(Overdue)' : ''}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            </Paper>
-          </Box>
-        )}
+          <Section compact title="Vulnerability Findings">
+            <div className="idp-table-wrap" style={{ border: 0 }}>
+              <HTMLTable compact striped>
+                <thead>
+                  <tr>
+                    <th>Severity</th>
+                    <th>Product</th>
+                    <th>Title</th>
+                    <th>CVE</th>
+                    <th>Age</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dojo.findings.map(f => {
+                    let sevIntent: Intent = Intent.NONE;
+                    if (f.severity === 'Critical' || f.severity === 'High') {
+                      sevIntent = Intent.DANGER;
+                    } else if (f.severity === 'Medium') {
+                      sevIntent = Intent.WARNING;
+                    }
+                    return (
+                      <tr key={f.id}>
+                        <td>
+                          <Tag minimal intent={sevIntent}>
+                            {f.severity}
+                          </Tag>
+                        </td>
+                        <td>{f.product}</td>
+                        <td>{f.title}</td>
+                        <td className="idp-mono">{f.cve ?? '—'}</td>
+                        <td>
+                          {f.ageDays}d{' '}
+                          {f.overdue && (
+                            <Tag minimal intent="danger">
+                              Overdue
+                            </Tag>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </HTMLTable>
+            </div>
+          </Section>
+        </div>
+      )}
 
-        {tab === 2 && (
-          <Paper variant="outlined" style={{ padding: 16 }}>
-            <Box display="flex" flexWrap="wrap" alignItems="center" style={{ gap: 12 }} mb={2}>
-              <Select
-                variant="outlined"
-                margin="dense"
+      {tab === 'logs' && (
+        <Section compact title="Unified Non-Prod Log Search">
+          <SectionCard padded>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 8,
+                marginBottom: 12,
+              }}
+            >
+              <HTMLSelect
+                aria-label="Log source"
                 value={logSource}
                 onChange={e =>
-                  setLogSource(e.target.value as 'loki' | 'kibana-esb' | 'splunk')
+                  setLogSource(
+                    e.target.value as 'loki' | 'kibana-esb' | 'splunk',
+                  )
                 }
               >
-                <MenuItem value="loki">Loki</MenuItem>
-                <MenuItem value="kibana-esb">Kibana</MenuItem>
-                <MenuItem value="splunk">Splunk</MenuItem>
-              </Select>
-              <Select
-                variant="outlined"
-                margin="dense"
+                <option value="loki">Loki</option>
+                <option value="kibana-esb">Kibana</option>
+                <option value="splunk">Splunk</option>
+              </HTMLSelect>
+
+              <HTMLSelect
+                aria-label="Log environment"
                 value={logEnv}
                 onChange={e => setLogEnv(e.target.value as NonProdEnvironment)}
               >
-                <MenuItem value="dev">DEV</MenuItem>
-                <MenuItem value="sit">SIT</MenuItem>
-                <MenuItem value="uat">UAT</MenuItem>
-              </Select>
-              <TextField
-                size="small"
-                variant="outlined"
-                label="Service"
+                <option value="dev">DEV</option>
+                <option value="sit">SIT</option>
+                <option value="uat">UAT</option>
+              </HTMLSelect>
+
+              <InputGroup
+                placeholder="Service name..."
                 value={logService}
                 onChange={e => setLogService(e.target.value)}
               />
-              <TextField
-                size="small"
-                variant="outlined"
-                label="Correlation ID"
+
+              <InputGroup
+                placeholder="Correlation ID..."
                 value={logCorrelationId}
                 onChange={e => setLogCorrelationId(e.target.value)}
               />
-              <Button variant="contained" color="primary" onClick={handleLogSearch}>
+
+              <Button
+                intent="primary"
+                icon="search"
+                onClick={handleLogSearch}
+              >
                 Search
               </Button>
-            </Box>
+            </div>
 
-            <TableContainer style={{ overflowX: 'auto' }}>
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell style={{ whiteSpace: 'nowrap' }}>Timestamp</TableCell>
-                    <TableCell style={{ whiteSpace: 'nowrap' }}>Level</TableCell>
-                    <TableCell style={{ whiteSpace: 'nowrap' }}>
-                      Correlation ID
-                    </TableCell>
-                    <TableCell style={{ whiteSpace: 'nowrap' }}>Message</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
+            <div className="idp-table-wrap">
+              <HTMLTable compact striped>
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>Level</th>
+                    <th>Correlation ID</th>
+                    <th>Message</th>
+                  </tr>
+                </thead>
+                <tbody>
                   {logResults.map((entry, idx) => (
-                    <TableRow key={`${entry.timestamp}-${idx}`}>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                    <tr key={`${entry.timestamp}-${idx}`}>
+                      <td className="idp-mono" style={{ whiteSpace: 'nowrap' }}>
                         {entry.timestamp}
-                      </TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        <Chip size="small" label={entry.level} />
-                      </TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
+                      </td>
+                      <td>
+                        <Tag minimal>{entry.level}</Tag>
+                      </td>
+                      <td className="idp-mono">
                         {entry.correlationId ?? '—'}
-                      </TableCell>
-                      <TableCell>{entry.message}</TableCell>
-                    </TableRow>
+                      </td>
+                      <td className="idp-mono">{entry.message}</td>
+                    </tr>
                   ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </Paper>
-        )}
+                  {logResults.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        style={{
+                          textAlign: 'center',
+                          padding: 16,
+                          color: 'var(--idp-fg-muted)',
+                        }}
+                      >
+                        Run a log query above to inspect non-prod log streams.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </HTMLTable>
+            </div>
+          </SectionCard>
+        </Section>
+      )}
 
-        {tab === 3 && redis && (
-          <Paper variant="outlined" style={{ padding: 16 }}>
-            <Typography variant="h6" gutterBottom>
-              {redis.instance} ({redis.environment.toUpperCase()})
-            </Typography>
-            <Grid container spacing={2}>
+      {tab === 'redis' && redis && (
+        <Section
+          compact
+          title={`${redis.instance} (${redis.environment.toUpperCase()})`}
+        >
+          <SectionCard padded>
+            <div className="idp-kpi-grid">
               {[
-                { label: 'Status', value: redis.connected ? 'Connected' : 'Disconnected' },
+                {
+                  label: 'Status',
+                  value: redis.connected ? 'Connected' : 'Disconnected',
+                },
                 { label: 'Used Memory', value: `${redis.usedMemoryMb} MB` },
-                { label: 'Connected Clients', value: String(redis.connectedClients) },
+                {
+                  label: 'Connected Clients',
+                  value: String(redis.connectedClients),
+                },
                 { label: 'Cache Hit Rate', value: `${redis.hitRatePct}%` },
                 { label: 'Evicted Keys', value: String(redis.evictedKeys) },
                 { label: 'Role', value: redis.role },
               ].map(stat => (
-                <Grid item xs={6} sm={4} md={2} key={stat.label}>
-                  <Card variant="outlined" style={{ height: '100%' }}>
-                    <CardContent>
-                      <Typography variant="h6" color="primary">
-                        {stat.value}
-                      </Typography>
-                      <Typography variant="caption" color="textSecondary">
-                        {stat.label}
-                      </Typography>
-                    </CardContent>
-                  </Card>
-                </Grid>
+                <Card key={stat.label} className="idp-kpi-card">
+                  <div className="idp-kpi-label">{stat.label}</div>
+                  <div className="idp-kpi-value">{stat.value}</div>
+                </Card>
               ))}
-            </Grid>
-          </Paper>
-        )}
-      </Content>
-    </Page>
+            </div>
+          </SectionCard>
+        </Section>
+      )}
+    </div>
   );
 };

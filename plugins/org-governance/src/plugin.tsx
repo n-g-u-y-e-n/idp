@@ -1,4 +1,4 @@
-import GavelIcon from '@material-ui/icons/Gavel';
+import { Icon } from '@blueprintjs/core';
 import {
   ApiBlueprint,
   createFrontendPlugin,
@@ -28,7 +28,7 @@ const orgGovernancePage = PageBlueprint.make({
   params: {
     path: '/governance',
     title: 'Governance & RBAC',
-    icon: <GavelIcon />,
+    icon: <Icon icon="shield" />,
     routeRef: orgGovernanceRouteRef,
     loader: () =>
       import('./OrgGovernancePage').then(m => <m.OrgGovernancePage />),

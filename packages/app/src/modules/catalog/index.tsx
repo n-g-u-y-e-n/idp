@@ -1,23 +1,29 @@
-import CategoryIcon from '@material-ui/icons/Category';
+import { Icon } from '@blueprintjs/core';
 import { createFrontendModule } from '@backstage/frontend-plugin-api';
 import catalogPlugin from '@backstage/plugin-catalog/alpha';
+import {
+  blueprintEntityContentLayout,
+  blueprintEntityHeaderLayout,
+} from './BlueprintEntityChrome';
 
-const openChoreoCatalogIndexPage = catalogPlugin
+const blueprintCatalogIndexPage = catalogPlugin
   .getExtension('page:catalog')
   .override({
     params: {
       path: '/catalog',
       title: 'Catalog',
-      icon: <CategoryIcon fontSize="inherit" />,
+      icon: <Icon icon="cube" />,
       routeRef: catalogPlugin.routes.catalogIndex,
       loader: () =>
-        import('./OpenChoreoCatalogPage').then(m => (
-          <m.OpenChoreoCatalogPage />
-        )),
+        import('./BlueprintCatalogPage').then(m => <m.BlueprintCatalogPage />),
     },
   });
 
-export const openChoreoCatalogModule = createFrontendModule({
+export const blueprintCatalogModule = createFrontendModule({
   pluginId: 'catalog',
-  extensions: [openChoreoCatalogIndexPage],
+  extensions: [
+    blueprintCatalogIndexPage,
+    blueprintEntityHeaderLayout,
+    blueprintEntityContentLayout,
+  ],
 });

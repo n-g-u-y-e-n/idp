@@ -1,20 +1,17 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
-  Box,
   Button,
+  Callout,
   Card,
-  CardContent,
-  IconButton,
-  InputAdornment,
+  Divider,
+  FormGroup,
+  InputGroup,
+  ProgressBar,
   Tab,
   Tabs,
-  TextField,
-  Typography,
-} from '@material-ui/core';
-import LockIcon from '@material-ui/icons/Lock';
-import BusinessIcon from '@material-ui/icons/Business';
-import Visibility from '@material-ui/icons/Visibility';
-import VisibilityOff from '@material-ui/icons/VisibilityOff';
+  Tag,
+} from '@blueprintjs/core';
+import { UserIdentity } from '@backstage/core-components';
 import {
   BackstageUserIdentity,
   discoveryApiRef,
@@ -24,7 +21,7 @@ import {
   useApi,
 } from '@backstage/frontend-plugin-api';
 import { SignInPageProps } from '@backstage/plugin-app-react';
-import { Progress, UserIdentity } from '@backstage/core-components';
+import LogoFull from '../nav/LogoFull';
 
 interface PortalAuthPayload {
   profile: ProfileInfo;
@@ -95,7 +92,6 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Attempt silent session restoration (Superadmin cookie first, then Entra SSO)
   useEffect(() => {
     let cancelled = false;
     async function restoreSession() {
@@ -108,7 +104,9 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
         });
         if (!cancelled && res.ok) {
           const payload = (await res.json()) as PortalAuthPayload;
-          onSignInSuccess(new PortalCredentialsIdentityApi(authBaseUrl, payload));
+          onSignInSuccess(
+            new PortalCredentialsIdentityApi(authBaseUrl, payload),
+          );
           return;
         }
       } catch {
@@ -195,15 +193,20 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
             : `Sign-in failed (${response.status})`;
         if (response.status === 429) {
           const retry = Number(response.headers.get('Retry-After'));
-          message = retry > 0
-            ? `Too many attempts. Try again in ${Math.ceil(retry / 60)} min.`
-            : 'Too many attempts. Try again later.';
+          message =
+            retry > 0
+              ? `Too many attempts. Try again in ${Math.ceil(retry / 60)} min.`
+              : 'Too many attempts. Try again later.';
         }
         try {
           const errJson = (await response.json()) as {
             error?: { message?: string };
           };
-          if (errJson.error?.message && response.status !== 401 && response.status !== 429) {
+          if (
+            errJson.error?.message &&
+            response.status !== 401 &&
+            response.status !== 429
+          ) {
             message = errJson.error.message;
           }
         } catch {
@@ -222,154 +225,155 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
 
   if (checkingSession) {
     return (
-      <Box
-        display="flex"
-        flexDirection="column"
-        alignItems="center"
-        justifyContent="center"
-        minHeight="100vh"
-        p={3}
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          minHeight: '100vh',
+          padding: 24,
+          gap: 12,
+        }}
       >
-        <Typography variant="h6" gutterBottom>
-          Developer Portal
-        </Typography>
-        <Box width={280}>
-          <Progress />
-        </Box>
-      </Box>
+        <LogoFull />
+        <div style={{ width: 240 }}>
+          <ProgressBar intent="primary" />
+        </div>
+      </div>
     );
   }
 
   return (
-    <Box
-      display="flex"
-      alignItems="center"
-      justifyContent="center"
-      minHeight="100vh"
-      p={3}
+    <div
       style={{
-        background:
-          'linear-gradient(135deg, rgba(16, 42, 67, 0.96) 0%, rgba(11, 87, 56, 0.92) 100%)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: '100vh',
+        padding: 24,
+        background: 'var(--idp-bg-canvas)',
       }}
     >
-      <Card style={{ width: '100%', maxWidth: 460, borderRadius: 12 }} elevation={8}>
-        <CardContent style={{ padding: 28 }}>
-          <Box mb={2}>
-            <Typography variant="h5" style={{ fontWeight: 700 }}>
-              Developer Portal
-            </Typography>
-          </Box>
+      <Card
+        style={{
+          width: '100%',
+          maxWidth: 400,
+          padding: 22,
+          border: '1px solid var(--idp-border)',
+          boxShadow: '0 2px 8px rgba(17, 20, 24, 0.08)',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+          }}
+        >
+          <LogoFull />
+          <Tag minimal intent="primary">
+            SSO + JIT
+          </Tag>
+        </div>
+        <Divider style={{ margin: '0 0 14px' }} />
 
-          <Tabs
-            value={mode}
-            onChange={(_e, next) => {
-              setMode(next);
-              setError(null);
-            }}
-            indicatorColor="primary"
-            textColor="primary"
-            variant="fullWidth"
-            style={{ marginBottom: 20 }}
-          >
-            <Tab
-              value="entra"
-              icon={<BusinessIcon fontSize="small" />}
-              label="Entra ID"
-            />
-            <Tab
-              value="account"
-              icon={<LockIcon fontSize="small" />}
-              label="Account"
-            />
-          </Tabs>
+        <Tabs
+          id="idp-signin-tabs"
+          selectedTabId={mode}
+          onChange={next => {
+            setMode(next as 'entra' | 'account');
+            setError(null);
+          }}
+        >
+          <Tab id="entra" title="Entra ID" icon="office" />
+          <Tab id="account" title="Account" icon="lock" />
+        </Tabs>
 
+        <div style={{ marginTop: 16 }}>
           {error && (
-            <Box
+            <Callout
+              intent="danger"
+              icon="error"
               role="alert"
-              mb={2}
-              p={1.5}
-              style={{
-                borderRadius: 6,
-                backgroundColor: 'rgba(211, 47, 47, 0.1)',
-                border: '1px solid rgba(211, 47, 47, 0.35)',
-              }}
+              style={{ marginBottom: 14, fontSize: 12.5 }}
             >
-              <Typography variant="body2" color="error">
-                {error}
-              </Typography>
-            </Box>
+              {error}
+            </Callout>
           )}
 
           {mode === 'entra' ? (
-            <Button
-              variant="contained"
-              color="primary"
-              size="large"
-              fullWidth
-              disabled={submitting}
-              startIcon={<BusinessIcon />}
-              onClick={handleEntraSignIn}
-            >
-              {submitting ? 'Redirecting…' : 'Sign in with Microsoft'}
-            </Button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: 12,
+                  color: 'var(--idp-fg-secondary)',
+                }}
+              >
+                Authenticate with Microsoft Entra ID. Accounts are automatically
+                provisioned and mapped on first login.
+              </p>
+              <Button
+                intent="primary"
+                icon="office"
+                fill
+                loading={submitting}
+                disabled={submitting}
+                onClick={handleEntraSignIn}
+              >
+                {submitting ? 'Redirecting…' : 'Sign in with Microsoft'}
+              </Button>
+            </div>
           ) : (
             <form onSubmit={handleAccountSubmit}>
-              <Box display="flex" flexDirection="column" style={{ gap: 14 }}>
-                <TextField
+              <FormGroup label="Username" labelFor="signin-username">
+                <InputGroup
                   id="signin-username"
-                  label="Username"
-                  variant="outlined"
-                  size="small"
-                  fullWidth
-                  required
+                  leftIcon="user"
                   autoComplete="username"
+                  required
                   value={username}
                   onChange={e => setUsername(e.target.value)}
                 />
-                <TextField
+              </FormGroup>
+              <FormGroup label="Password" labelFor="signin-password">
+                <InputGroup
                   id="signin-password"
-                  label="Password"
+                  leftIcon="lock"
                   type={showPassword ? 'text' : 'password'}
-                  variant="outlined"
-                  size="small"
-                  fullWidth
-                  required
                   autoComplete="current-password"
+                  required
                   value={password}
                   onChange={e => setPassword(e.target.value)}
-                  InputProps={{
-                    endAdornment: (
-                      <InputAdornment position="end">
-                        <IconButton
-                          size="small"
-                          aria-label={
-                            showPassword ? 'Hide password' : 'Show password'
-                          }
-                          onClick={() => setShowPassword(v => !v)}
-                          edge="end"
-                        >
-                          {showPassword ? <VisibilityOff /> : <Visibility />}
-                        </IconButton>
-                      </InputAdornment>
-                    ),
-                  }}
+                  rightElement={
+                    <Button
+                      variant="minimal"
+                      size="small"
+                      icon={showPassword ? 'eye-off' : 'eye-open'}
+                      aria-label={
+                        showPassword ? 'Hide password' : 'Show password'
+                      }
+                      onClick={() => setShowPassword(v => !v)}
+                    />
+                  }
                 />
-                <Button
-                  type="submit"
-                  variant="contained"
-                  color="primary"
-                  size="large"
-                  fullWidth
-                  disabled={submitting}
-                  startIcon={<LockIcon />}
-                >
-                  {submitting ? 'Signing in…' : 'Sign in'}
-                </Button>
-              </Box>
+              </FormGroup>
+              <Button
+                type="submit"
+                intent="primary"
+                icon="log-in"
+                fill
+                loading={submitting}
+                disabled={submitting}
+              >
+                {submitting ? 'Signing in…' : 'Sign in'}
+              </Button>
             </form>
           )}
-        </CardContent>
+        </div>
       </Card>
-    </Box>
+    </div>
   );
 };

@@ -1,37 +1,21 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import {
-  Box,
+  AnchorButton,
   Button,
-  Chip,
-  IconButton,
-  Link,
-  MenuItem,
-  Paper,
-  Select,
+  Callout,
+  HTMLSelect,
+  HTMLTable,
+  InputGroup,
+  Intent,
+  ProgressBar,
+  Section,
+  SectionCard,
   Tab,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   Tabs,
-  TextField,
+  Tag,
   Tooltip,
-  Typography,
-} from '@material-ui/core';
-import { makeStyles } from '@material-ui/core/styles';
-import AppsIcon from '@material-ui/icons/Apps';
-import AssessmentIcon from '@material-ui/icons/Assessment';
-import FullscreenIcon from '@material-ui/icons/Fullscreen';
-import HomeIcon from '@material-ui/icons/Home';
-import InfoOutlinedIcon from '@material-ui/icons/InfoOutlined';
-import LaunchIcon from '@material-ui/icons/Launch';
-import RefreshIcon from '@material-ui/icons/Refresh';
-import SearchIcon from '@material-ui/icons/Search';
-import ViewCompactIcon from '@material-ui/icons/ViewCompact';
-import { Content, Page, Progress } from '@backstage/core-components';
+} from '@blueprintjs/core';
 import { configApiRef, useApi } from '@backstage/frontend-plugin-api';
 import {
   CATALOG_FILTER_EXISTS,
@@ -49,52 +33,6 @@ import {
 import { MicroFrontendContainer } from '../../components/MicroFrontendContainer';
 
 type GrafanaTab = 'embedded' | 'browser';
-
-const useStyles = makeStyles(theme => ({
-  topBar: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: theme.spacing(1),
-    padding: theme.spacing(0, 1.5),
-    minHeight: 44,
-    borderBottom: `1px solid ${theme.palette.divider}`,
-    backgroundColor: theme.palette.background.paper,
-  },
-  tabs: {
-    minHeight: 44,
-  },
-  tab: {
-    minHeight: 44,
-    minWidth: 'auto',
-    padding: theme.spacing(0.75, 1.5),
-    textTransform: 'none',
-    fontWeight: 600,
-    fontSize: '0.85rem',
-  },
-  tabLabel: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: theme.spacing(0.75),
-  },
-  controls: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: theme.spacing(0.5),
-    padding: theme.spacing(0.5, 0),
-  },
-  entitySelect: {
-    minWidth: 220,
-    maxWidth: 340,
-    fontSize: '0.8125rem',
-    '& .MuiSelect-select': {
-      paddingTop: 5,
-      paddingBottom: 5,
-    },
-  },
-}));
 
 interface GrafanaHostConfig {
   id: string;
@@ -118,12 +56,6 @@ function normalizeBaseUrl(url: string): string {
   return url.replace(/\/+$/, '');
 }
 
-/**
- * Extracts a Grafana tag from common selector expressions such as:
- *   - "payment-process-api"
- *   - "tags @> 'payment-process-api'"
- *   - "'payment-process-api' in tags"
- */
 function extractTagFromSelector(selector?: string): string | undefined {
   if (!selector) return undefined;
   const trimmed = selector.trim();
@@ -173,7 +105,9 @@ function buildEntityGrafanaUrl(
     return `${baseUrl}/dashboards?tag=${encodeURIComponent(tag)}`;
   }
   if (entity.dashboardSelector) {
-    return `${baseUrl}/dashboards?query=${encodeURIComponent(entity.dashboardSelector)}`;
+    return `${baseUrl}/dashboards?query=${encodeURIComponent(
+      entity.dashboardSelector,
+    )}`;
   }
   return `${baseUrl}/dashboards`;
 }
@@ -212,21 +146,18 @@ function formatGrafanaError(err: unknown): {
   };
 }
 
-function alertChipColor(
-  state: string,
-): 'default' | 'primary' | 'secondary' {
+function alertTagIntent(state: string): Intent {
   const normalized = state.toLowerCase();
   if (normalized === 'alerting' || normalized === 'error') {
-    return 'secondary';
+    return Intent.DANGER;
   }
   if (normalized === 'pending') {
-    return 'primary';
+    return Intent.WARNING;
   }
-  return 'default';
+  return Intent.NONE;
 }
 
 export const GrafanaPage = () => {
-  const classes = useStyles();
   const configApi = useApi(configApiRef);
   const grafanaApi = useApi(grafanaApiRef);
   const catalogApi = useApi(catalogApiRef);
@@ -272,7 +203,6 @@ export const GrafanaPage = () => {
 
   const defaultGrafanaUiUrl = `${defaultBaseUrl}/dashboards`;
 
-  // Micro-frontend shell state
   const [activeTab, setActiveTab] = useState<GrafanaTab>('embedded');
   const [rawEmbeddedUrl, setRawEmbeddedUrl] =
     useState<string>(defaultGrafanaUiUrl);
@@ -287,7 +217,6 @@ export const GrafanaPage = () => {
     [rawEmbeddedUrl, kioskMode],
   );
 
-  // Dashboard & Alert Browser state
   const [dashboardQuery, setDashboardQuery] = useState('');
   const [hostIdInput, setHostIdInput] = useState('');
   const [activeQuery, setActiveQuery] = useState<string | null>(null);
@@ -300,7 +229,6 @@ export const GrafanaPage = () => {
   const [dashboards, setDashboards] = useState<Dashboard[] | null>(null);
   const [alerts, setAlerts] = useState<Alert[]>([]);
 
-  // Grafana-Annotated Catalog Entities state
   const [entities, setEntities] = useState<GrafanaAnnotatedEntity[]>([]);
   const [entitiesLoading, setEntitiesLoading] = useState(true);
   const [entitiesError, setEntitiesError] = useState<string | null>(null);
@@ -453,7 +381,7 @@ export const GrafanaPage = () => {
             );
             setAlerts(alertResult);
           } catch {
-            // Keep dashboard results visible even if alerting API is unavailable
+            // keep dashboards visible
           }
         }
       } catch (err) {
@@ -499,234 +427,188 @@ export const GrafanaPage = () => {
   }, [entities, entitySearch]);
 
   return (
-    <Page themeId="tool">
-      <Content noPadding>
-        {/* Single compact unified bar: tabs on left, micro-frontend controls on right */}
-        <Box className={classes.topBar}>
-          <Tabs
-            value={activeTab}
-            onChange={(_, value: GrafanaTab) => setActiveTab(value)}
-            indicatorColor="primary"
-            textColor="primary"
-            className={classes.tabs}
-          >
-            <Tab
-              value="embedded"
-              className={classes.tab}
-              label={
-                <span className={classes.tabLabel}>
-                  <AppsIcon fontSize="small" />
-                  Embedded Grafana
-                </span>
-              }
-            />
-            <Tab
-              value="browser"
-              className={classes.tab}
-              label={
-                <span className={classes.tabLabel}>
-                  <SearchIcon fontSize="small" />
-                  Dashboards &amp; Entities ({entities.length})
-                </span>
-              }
-            />
-          </Tabs>
-
-          {activeTab === 'embedded' && (
-            <Box className={classes.controls}>
-              <Select
-                variant="outlined"
-                value={selectedTargetKey}
-                onChange={e => handleJumpToTarget(String(e.target.value))}
-                displayEmpty
-                className={classes.entitySelect}
-                inputProps={{ 'aria-label': 'Jump to Grafana view or entity' }}
-              >
-                <MenuItem value="">
-                  <em>Grafana Dashboards</em>
-                </MenuItem>
-                <MenuItem value="__explore__">Grafana Explore</MenuItem>
-                <MenuItem value="__alerting__">Grafana Alerting</MenuItem>
-                {entities.map(entity => (
-                  <MenuItem key={entity.key} value={entity.key}>
-                    {entity.title ?? entity.name}
-                    {entity.dashboardSelector
-                      ? ` (${extractTagFromSelector(entity.dashboardSelector) ?? entity.dashboardSelector})`
-                      : ''}
-                  </MenuItem>
-                ))}
-              </Select>
-              <Tooltip
-                title={
-                  kioskMode
-                    ? 'Exit kiosk mode (show Grafana sidebar)'
-                    : 'Kiosk TV mode (hide Grafana sidebar)'
-                }
-              >
-                <IconButton
-                  size="small"
-                  aria-label="Toggle Grafana kiosk mode"
-                  color={kioskMode ? 'primary' : 'default'}
-                  onClick={() => setKioskMode(prev => !prev)}
-                >
-                  <ViewCompactIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Return to Grafana dashboards home">
-                <IconButton
-                  size="small"
-                  aria-label="Reset Grafana UI"
-                  onClick={resetEmbeddedUi}
-                >
-                  <HomeIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Reload embedded Grafana UI">
-                <IconButton
-                  size="small"
-                  aria-label="Reload Grafana UI"
-                  onClick={() => setReloadKey(prev => prev + 1)}
-                >
-                  <RefreshIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Embedding & sign-in info">
-                <IconButton
-                  size="small"
-                  aria-label="Info for Grafana UI"
-                  color={showHelp ? 'primary' : 'default'}
-                  onClick={() => setShowHelp(prev => !prev)}
-                >
-                  <InfoOutlinedIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Expand fullscreen">
-                <IconButton
-                  size="small"
-                  aria-label="Fullscreen Grafana UI"
-                  onClick={() => setIsFullscreen(true)}
-                >
-                  <FullscreenIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={`Open in new tab (${embeddedUrl})`}>
-                <IconButton
-                  size="small"
-                  aria-label="Open Grafana UI in new tab"
-                  component="a"
-                  href={embeddedUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <LaunchIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            </Box>
-          )}
-        </Box>
-
-        {/* Tab 1: Full-bleed Micro-Frontend Embedded Grafana UI (kept mounted to preserve session & time range) */}
-        <Box display={activeTab === 'embedded' ? 'block' : 'none'}>
-          <MicroFrontendContainer
-            title="Grafana UI"
-            badge="Micro-Frontend"
-            src={embeddedUrl}
-            frameless
-            hideToolbar
-            reloadKey={reloadKey}
-            fullscreen={isFullscreen}
-            onFullscreenChange={setIsFullscreen}
-            showHelp={showHelp}
-            minHeight="calc(100vh - 96px)"
-            onReset={resetEmbeddedUi}
-            helpText={
-              <Box display="flex" flexDirection="column" style={{ gap: 4 }}>
-                <Typography variant="caption" color="textPrimary">
-                  <strong>Active URL:</strong> <code>{embeddedUrl}</code> —
-                  isolated in Grafana&apos;s origin (
-                  <code>{defaultBaseUrl}</code>) with native auth, live queries,
-                  and dashboard exploration.
-                </Typography>
-                <Typography variant="caption" color="textSecondary">
-                  <strong>Framing requirements:</strong> Enable{' '}
-                  <code>GF_SECURITY_ALLOW_EMBEDDING=true</code> on Grafana (and{' '}
-                  <code>GF_SECURITY_COOKIE_SAMESITE=none</code> over HTTPS for
-                  cross-site SSO). Local K8s dev Grafana enables anonymous
-                  Viewer access and admin sign-in (<code>admin</code> /{' '}
-                  <code>admin</code>).
-                </Typography>
-              </Box>
-            }
+    <div className="idp-page--flush">
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 8,
+          padding: '4px 12px',
+          minHeight: 38,
+          borderBottom: '1px solid var(--idp-border)',
+          background: 'var(--idp-bg-surface)',
+        }}
+      >
+        <Tabs
+          id="idp-grafana-tabs"
+          selectedTabId={activeTab}
+          onChange={id => setActiveTab(id as GrafanaTab)}
+        >
+          <Tab id="embedded" title="Embedded Grafana" icon="application" />
+          <Tab
+            id="browser"
+            title={`Dashboards & Entities (${entities.length})`}
+            icon="search"
           />
-        </Box>
+        </Tabs>
 
-        {/* Tab 2: Dashboard Browser & Grafana-Annotated Catalog Entities */}
-        {activeTab === 'browser' && (
-          <Box
-            p={2.5}
-            display="flex"
-            flexDirection="column"
-            style={{ gap: 20 }}
-          >
-            {/* Section 1: Dashboard Search Browser */}
-            <Paper
-              ref={browserRef}
-              variant="outlined"
-              style={{ padding: 16 }}
+        {activeTab === 'embedded' && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <HTMLSelect
+              aria-label="Jump to Grafana view or entity"
+              value={selectedTargetKey}
+              onChange={e => handleJumpToTarget(e.target.value)}
             >
-              <Box
-                display="flex"
-                alignItems="center"
-                justifyContent="space-between"
-                flexWrap="wrap"
-                style={{ gap: 8 }}
-                mb={1}
-              >
-                <Box display="flex" alignItems="center" style={{ gap: 8 }}>
-                  <AssessmentIcon fontSize="small" color="primary" />
-                  <Typography variant="h6">
-                    Grafana Dashboard Browser
-                  </Typography>
-                </Box>
-                <Typography variant="caption" color="textSecondary">
-                  Queries Grafana via Backstage&apos;s <code>/grafana/api</code>{' '}
-                  proxy and deep-links dashboards straight into the embedded
-                  Grafana view.
-                </Typography>
-              </Box>
+              <option value="">Grafana Dashboards</option>
+              <option value="__explore__">Grafana Explore</option>
+              <option value="__alerting__">Grafana Alerting</option>
+              {entities.map(entity => (
+                <option key={entity.key} value={entity.key}>
+                  {entity.title ?? entity.name}
+                  {entity.dashboardSelector
+                    ? ` (${extractTagFromSelector(entity.dashboardSelector) ?? entity.dashboardSelector})`
+                    : ''}
+                </option>
+              ))}
+            </HTMLSelect>
+            <Tooltip
+              content={
+                kioskMode
+                  ? 'Exit kiosk mode (show Grafana sidebar)'
+                  : 'Kiosk TV mode (hide Grafana sidebar)'
+              }
+            >
+              <Button
+                variant="minimal"
+                size="small"
+                icon="desktop"
+                intent={kioskMode ? 'primary' : 'none'}
+                aria-label="Toggle Grafana kiosk mode"
+                onClick={() => setKioskMode(prev => !prev)}
+              />
+            </Tooltip>
+            <Tooltip content="Return to Grafana dashboards home">
+              <Button
+                variant="minimal"
+                size="small"
+                icon="home"
+                aria-label="Reset Grafana UI"
+                onClick={resetEmbeddedUi}
+              />
+            </Tooltip>
+            <Tooltip content="Reload embedded Grafana UI">
+              <Button
+                variant="minimal"
+                size="small"
+                icon="refresh"
+                aria-label="Reload Grafana UI"
+                onClick={() => setReloadKey(prev => prev + 1)}
+              />
+            </Tooltip>
+            <Tooltip content="Embedding & sign-in info">
+              <Button
+                variant="minimal"
+                size="small"
+                icon="info-sign"
+                intent={showHelp ? 'primary' : 'none'}
+                aria-label="Info for Grafana UI"
+                onClick={() => setShowHelp(prev => !prev)}
+              />
+            </Tooltip>
+            <Tooltip content="Expand fullscreen">
+              <Button
+                variant="minimal"
+                size="small"
+                icon="maximize"
+                aria-label="Fullscreen Grafana UI"
+                onClick={() => setIsFullscreen(true)}
+              />
+            </Tooltip>
+            <Tooltip content={`Open in new tab (${embeddedUrl})`}>
+              <AnchorButton
+                variant="minimal"
+                size="small"
+                icon="share"
+                aria-label="Open Grafana UI in new tab"
+                href={embeddedUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              />
+            </Tooltip>
+          </div>
+        )}
+      </div>
 
-              <form onSubmit={handleSearchSubmit}>
-                <Box
-                  display="flex"
-                  flexWrap="wrap"
-                  alignItems="center"
-                  style={{ gap: 12 }}
-                  mt={1}
-                  mb={2}
+      <div style={{ display: activeTab === 'embedded' ? 'block' : 'none' }}>
+        <MicroFrontendContainer
+          title="Grafana UI"
+          badge="Micro-Frontend"
+          src={embeddedUrl}
+          frameless
+          hideToolbar
+          reloadKey={reloadKey}
+          fullscreen={isFullscreen}
+          onFullscreenChange={setIsFullscreen}
+          showHelp={showHelp}
+          minHeight="calc(100vh - 82px)"
+          onReset={resetEmbeddedUi}
+          helpText={
+            <div>
+              <div>
+                <strong>Active URL:</strong> <code>{embeddedUrl}</code> —
+                isolated in Grafana&apos;s origin (<code>{defaultBaseUrl}</code>
+                ).
+              </div>
+              <div style={{ color: 'var(--idp-fg-secondary)', marginTop: 2 }}>
+                Enable <code>GF_SECURITY_ALLOW_EMBEDDING=true</code> on Grafana.
+              </div>
+            </div>
+          }
+        />
+      </div>
+
+      {activeTab === 'browser' && (
+        <div
+          className="idp-page"
+          style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
+          <div ref={browserRef}>
+            <Section
+              compact
+              title="Grafana Dashboard Browser"
+              subtitle="Queries Grafana via Backstage's /grafana/api proxy and deep-links dashboards straight into the embedded Grafana view."
+              icon="timeline-area-chart"
+            >
+              <SectionCard padded>
+                <form
+                  onSubmit={handleSearchSubmit}
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 8,
+                    marginBottom: 10,
+                  }}
                 >
-                  <TextField
-                    size="small"
-                    variant="outlined"
-                    label="Tag or Dashboard Selector"
-                    placeholder="e.g. payment-process-api or tags @> 'payment-process-api'"
+                  <InputGroup
+                    leftIcon="tag"
+                    placeholder="Tag or selector (e.g. payment-process-api)"
                     value={dashboardQuery}
                     onChange={e => setDashboardQuery(e.target.value)}
-                    style={{ minWidth: 320, flex: '2 1 280px' }}
+                    style={{ minWidth: 280 }}
                   />
-                  <TextField
-                    size="small"
-                    variant="outlined"
-                    label="Host ID (optional)"
-                    placeholder="default from app-config"
+                  <InputGroup
+                    placeholder="Host ID (optional)"
                     value={hostIdInput}
                     onChange={e => setHostIdInput(e.target.value)}
-                    style={{ minWidth: 180, flex: '1 1 160px' }}
+                    style={{ minWidth: 160 }}
                   />
                   <Button
                     type="submit"
-                    variant="contained"
-                    color="primary"
-                    startIcon={<SearchIcon />}
+                    intent="primary"
+                    icon="search"
                     disabled={dashboardsLoading || !dashboardQuery.trim()}
                   >
                     Search Dashboards
@@ -734,381 +616,318 @@ export const GrafanaPage = () => {
                   <Button
                     variant="outlined"
                     size="small"
-                    startIcon={<AppsIcon />}
+                    icon="application"
                     onClick={() => openInEmbeddedUi(defaultGrafanaUiUrl)}
                   >
                     Open All in Portal
                   </Button>
-                </Box>
-              </form>
+                </form>
 
-              {dashboardsLoading && <Progress />}
+                {dashboardsLoading && <ProgressBar intent="primary" />}
 
-              {dashboardsError && (
-                <Paper
-                  variant="outlined"
-                  style={{ padding: 12, marginBottom: 12 }}
-                >
-                  <Typography color="error" variant="body2">
-                    <strong>{dashboardsError.summary}</strong>
-                  </Typography>
-                  {dashboardsError.detail && (
-                    <Typography
-                      color="error"
-                      variant="caption"
-                      component="p"
-                      style={{ marginTop: 4 }}
-                    >
-                      {dashboardsError.detail}
-                    </Typography>
-                  )}
-                  {dashboardsError.isConnectivityOrAuthError && (
-                    <Typography
-                      variant="caption"
-                      color="textSecondary"
-                      component="p"
-                      style={{ marginTop: 6 }}
-                    >
-                      Check that Grafana is reachable at{' '}
-                      <code>grafana.domain</code> /{' '}
-                      <code>proxy.endpoints[&apos;/grafana/api&apos;]</code>{' '}
-                      (default <code>http://localhost:3001</code>) and that
-                      either <code>GRAFANA_TOKEN</code> is valid or anonymous
-                      Viewer access is enabled for local development.
-                    </Typography>
-                  )}
-                </Paper>
-              )}
-
-              {activeQuery && dashboards && (
-                <Box>
-                  <Typography
-                    variant="body2"
-                    color="textSecondary"
-                    style={{ marginBottom: 8 }}
+                {dashboardsError && (
+                  <Callout
+                    intent="danger"
+                    title={dashboardsError.summary}
+                    style={{ marginBottom: 10 }}
                   >
-                    Selector: <code>{activeQuery}</code> — {dashboards.length}{' '}
-                    dashboard{dashboards.length === 1 ? '' : 's'} found
-                  </Typography>
-                  <TableContainer style={{ overflowX: 'auto' }}>
-                    <Table size="small">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            Dashboard
-                          </TableCell>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            Folder
-                          </TableCell>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            Tags
-                          </TableCell>
-                          <TableCell
-                            align="right"
-                            style={{ whiteSpace: 'nowrap' }}
-                          >
-                            Grafana UI
-                          </TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {dashboards.map(dashboard => (
-                          <TableRow key={dashboard.url}>
-                            <TableCell style={{ whiteSpace: 'nowrap' }}>
-                              <strong>{dashboard.title}</strong>
-                            </TableCell>
-                            <TableCell style={{ whiteSpace: 'nowrap' }}>
-                              {dashboard.folderTitle || 'General'}
-                            </TableCell>
-                            <TableCell>
-                              <Box
-                                display="flex"
-                                flexWrap="wrap"
-                                style={{ gap: 4 }}
-                              >
-                                {dashboard.tags.map(tag => (
-                                  <Chip
-                                    key={tag}
+                    {dashboardsError.detail && (
+                      <div>{dashboardsError.detail}</div>
+                    )}
+                    {dashboardsError.isConnectivityOrAuthError && (
+                      <div style={{ marginTop: 4 }}>
+                        Check that Grafana is reachable at{' '}
+                        <code>grafana.domain</code> and{' '}
+                        <code>GRAFANA_TOKEN</code> is valid.
+                      </div>
+                    )}
+                  </Callout>
+                )}
+
+                {activeQuery && dashboards && (
+                  <div>
+                    <div
+                      style={{
+                        marginBottom: 8,
+                        fontSize: 12,
+                        color: 'var(--idp-fg-secondary)',
+                      }}
+                    >
+                      Selector: <code>{activeQuery}</code> — {dashboards.length}{' '}
+                      dashboard{dashboards.length === 1 ? '' : 's'} found
+                    </div>
+                    <div className="idp-table-wrap">
+                      <HTMLTable compact striped>
+                        <thead>
+                          <tr>
+                            <th>Dashboard</th>
+                            <th>Folder</th>
+                            <th>Tags</th>
+                            <th style={{ textAlign: 'right' }}>Grafana UI</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {dashboards.map(dashboard => (
+                            <tr key={dashboard.url}>
+                              <td>
+                                <strong>{dashboard.title}</strong>
+                              </td>
+                              <td>{dashboard.folderTitle || 'General'}</td>
+                              <td>
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    flexWrap: 'wrap',
+                                    gap: 4,
+                                  }}
+                                >
+                                  {dashboard.tags.map(tag => (
+                                    <Tag key={tag} minimal>
+                                      {tag}
+                                    </Tag>
+                                  ))}
+                                </div>
+                              </td>
+                              <td style={{ textAlign: 'right' }}>
+                                <div
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                  }}
+                                >
+                                  <Button
+                                    size="small"
+                                    intent="primary"
+                                    variant="outlined"
+                                    onClick={() =>
+                                      openInEmbeddedUi(dashboard.url, '', false)
+                                    }
+                                  >
+                                    View in Portal
+                                  </Button>
+                                  <Button
                                     size="small"
                                     variant="outlined"
-                                    label={tag}
-                                  />
-                                ))}
-                              </Box>
-                            </TableCell>
-                            <TableCell
-                              align="right"
-                              style={{ whiteSpace: 'nowrap' }}
-                            >
-                              <Box
-                                display="inline-flex"
-                                alignItems="center"
-                                style={{ gap: 8 }}
-                              >
-                                <Button
-                                  size="small"
-                                  color="primary"
-                                  onClick={() =>
-                                    openInEmbeddedUi(dashboard.url, '', false)
-                                  }
-                                >
-                                  View in Portal
-                                </Button>
-                                <Button
-                                  size="small"
-                                  onClick={() =>
-                                    openInEmbeddedUi(dashboard.url, '', true)
-                                  }
-                                >
-                                  Kiosk View
-                                </Button>
-                                <Tooltip title="Open in external Grafana tab">
-                                  <Link
+                                    onClick={() =>
+                                      openInEmbeddedUi(dashboard.url, '', true)
+                                    }
+                                  >
+                                    Kiosk View
+                                  </Button>
+                                  <AnchorButton
+                                    size="small"
+                                    variant="minimal"
+                                    icon="share"
                                     href={dashboard.url}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                    }}
                                     aria-label={`Open ${dashboard.title} in new tab`}
-                                  >
-                                    <LaunchIcon fontSize="small" />
-                                  </Link>
-                                </Tooltip>
-                              </Box>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                        {dashboards.length === 0 && (
-                          <TableRow>
-                            <TableCell colSpan={4} align="center">
-                              <Typography
-                                variant="body2"
-                                color="textSecondary"
-                                style={{ padding: 12 }}
+                                  />
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                          {dashboards.length === 0 && (
+                            <tr>
+                              <td
+                                colSpan={4}
+                                style={{
+                                  textAlign: 'center',
+                                  padding: 14,
+                                  color: 'var(--idp-fg-muted)',
+                                }}
                               >
                                 No dashboards matched this selector.
-                              </Typography>
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
-                </Box>
-              )}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </HTMLTable>
+                    </div>
+                  </div>
+                )}
 
-              {alerts.length > 0 && (
-                <Box mt={2}>
-                  <Typography
-                    variant="subtitle2"
-                    style={{ marginBottom: 8 }}
-                  >
-                    Matching Alerts ({alerts.length})
-                  </Typography>
-                  <Box display="flex" flexWrap="wrap" style={{ gap: 8 }}>
-                    {alerts.map(alert => (
-                      <Chip
-                        key={`${alert.name}-${alert.url}`}
-                        size="small"
-                        color={alertChipColor(alert.state)}
-                        label={`${alert.name} (${alert.state})`}
-                        onClick={() => openInEmbeddedUi(alert.url)}
-                      />
-                    ))}
-                  </Box>
-                </Box>
-              )}
-
-              {!activeQuery && !dashboardsLoading && (
-                <Typography variant="body2" color="textSecondary">
-                  Enter a tag or selector above or click{' '}
-                  <strong>Browse Dashboards</strong> on any catalog entity
-                  below.
-                </Typography>
-              )}
-            </Paper>
-
-            {/* Section 2: Grafana-Annotated Catalog Entities */}
-            <Paper variant="outlined" style={{ padding: 16 }}>
-              <Box
-                display="flex"
-                flexWrap="wrap"
-                alignItems="center"
-                justifyContent="space-between"
-                style={{ gap: 12 }}
-                mb={2}
-              >
-                <Box>
-                  <Typography variant="h6">
-                    Grafana-Annotated Catalog Entities
-                  </Typography>
-                  <Typography variant="caption" color="textSecondary">
-                    Entities annotated with{' '}
-                    <code>{GRAFANA_ANNOTATION_DASHBOARD_SELECTOR}</code>,{' '}
-                    <code>{GRAFANA_ANNOTATION_OVERVIEW_DASHBOARD}</code>, or{' '}
-                    <code>{GRAFANA_ANNOTATION_ALERT_LABEL_SELECTOR}</code>
-                  </Typography>
-                </Box>
-                <Box display="flex" alignItems="center" style={{ gap: 12 }}>
-                  <TextField
-                    size="small"
-                    variant="outlined"
-                    label="Filter entities"
-                    placeholder="Name, owner, selector..."
-                    value={entitySearch}
-                    onChange={e => setEntitySearch(e.target.value)}
-                  />
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    startIcon={<RefreshIcon />}
-                    onClick={loadEntities}
-                    disabled={entitiesLoading}
-                  >
-                    Refresh
-                  </Button>
-                </Box>
-              </Box>
-
-              {entitiesLoading && <Progress />}
-
-              {entitiesError && (
-                <Typography color="error" variant="body2">
-                  Failed to load catalog entities: {entitiesError}
-                </Typography>
-              )}
-
-              {!entitiesLoading && !entitiesError && (
-                <TableContainer style={{ overflowX: 'auto' }}>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          Entity
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          Owner
-                        </TableCell>
-                        <TableCell style={{ whiteSpace: 'nowrap' }}>
-                          Dashboard Selector / Overview
-                        </TableCell>
-                        <TableCell
-                          align="right"
-                          style={{ whiteSpace: 'nowrap' }}
+                {alerts.length > 0 && (
+                  <div style={{ marginTop: 10 }}>
+                    <div
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 600,
+                        marginBottom: 6,
+                      }}
+                    >
+                      Matching Alerts ({alerts.length})
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {alerts.map(alert => (
+                        <Tag
+                          key={`${alert.name}-${alert.url}`}
+                          interactive
+                          intent={alertTagIntent(alert.state)}
+                          onClick={() => openInEmbeddedUi(alert.url)}
                         >
-                          Actions
-                        </TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {filteredEntities.map(entity => {
-                        const entityUrl = `/catalog/${entity.namespace}/${entity.kind.toLowerCase()}/${entity.name}`;
-                        const grafanaTargetUrl = buildEntityGrafanaUrl(
-                          resolveBaseUrl(entity.hostId),
-                          entity,
-                        );
-                        return (
-                          <TableRow key={entity.key} hover>
-                            <TableCell style={{ whiteSpace: 'nowrap' }}>
-                              <Link component={RouterLink} to={entityUrl}>
-                                <strong>{entity.title ?? entity.name}</strong>
-                              </Link>
-                              <Typography
-                                variant="caption"
-                                color="textSecondary"
-                                display="block"
-                              >
-                                {entity.kind} · {entity.namespace}/{entity.name}
-                              </Typography>
-                            </TableCell>
-                            <TableCell style={{ whiteSpace: 'nowrap' }}>
-                              {entity.owner ?? '—'}
-                            </TableCell>
-                            <TableCell>
-                              {entity.dashboardSelector && (
-                                <Box>
-                                  <code>{entity.dashboardSelector}</code>
-                                </Box>
-                              )}
-                              {entity.overviewDashboard && (
-                                <Typography
-                                  variant="caption"
-                                  color="textSecondary"
-                                  display="block"
-                                >
-                                  Overview:{' '}
-                                  <code>{entity.overviewDashboard}</code>
-                                </Typography>
-                              )}
-                              {entity.hostId && (
-                                <Chip
-                                  size="small"
-                                  variant="outlined"
-                                  label={`host: ${entity.hostId}`}
-                                  style={{ marginTop: 4 }}
-                                />
-                              )}
-                            </TableCell>
-                            <TableCell
-                              align="right"
-                              style={{ whiteSpace: 'nowrap' }}
+                          {alert.name} ({alert.state})
+                        </Tag>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {!activeQuery && !dashboardsLoading && (
+                  <div style={{ color: 'var(--idp-fg-secondary)' }}>
+                    Enter a tag or selector above or click{' '}
+                    <strong>Browse Dashboards</strong> on any catalog entity
+                    below.
+                  </div>
+                )}
+              </SectionCard>
+            </Section>
+          </div>
+
+          <Section
+            compact
+            title="Grafana-Annotated Catalog Entities"
+            subtitle={`Entities annotated with ${GRAFANA_ANNOTATION_DASHBOARD_SELECTOR}`}
+            rightElement={
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <InputGroup
+                  size="small"
+                  leftIcon="filter"
+                  placeholder="Name, owner, selector..."
+                  value={entitySearch}
+                  onChange={e => setEntitySearch(e.target.value)}
+                />
+                <Button
+                  size="small"
+                  variant="outlined"
+                  icon="refresh"
+                  disabled={entitiesLoading}
+                  onClick={loadEntities}
+                >
+                  Refresh
+                </Button>
+              </div>
+            }
+          >
+            {entitiesLoading && <ProgressBar intent="primary" />}
+            {entitiesError && (
+              <Callout intent="danger">
+                Failed to load catalog entities: {entitiesError}
+              </Callout>
+            )}
+            {!entitiesLoading && !entitiesError && (
+              <div className="idp-table-wrap" style={{ border: 0 }}>
+                <HTMLTable compact interactive striped>
+                  <thead>
+                    <tr>
+                      <th>Entity</th>
+                      <th>Owner</th>
+                      <th>Dashboard Selector / Overview</th>
+                      <th style={{ textAlign: 'right' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredEntities.map(entity => {
+                      const entityUrl = `/catalog/${entity.namespace}/${entity.kind.toLowerCase()}/${entity.name}`;
+                      const grafanaTargetUrl = buildEntityGrafanaUrl(
+                        resolveBaseUrl(entity.hostId),
+                        entity,
+                      );
+                      return (
+                        <tr key={entity.key}>
+                          <td>
+                            <RouterLink to={entityUrl} className="idp-link">
+                              {entity.title ?? entity.name}
+                            </RouterLink>
+                            <div
+                              className="idp-mono"
+                              style={{ color: 'var(--idp-fg-muted)' }}
                             >
-                              <Box
-                                display="inline-flex"
-                                alignItems="center"
-                                style={{ gap: 8 }}
+                              {entity.kind} · {entity.namespace}/{entity.name}
+                            </div>
+                          </td>
+                          <td>{entity.owner ?? '—'}</td>
+                          <td>
+                            {entity.dashboardSelector && (
+                              <div>
+                                <code className="idp-mono">
+                                  {entity.dashboardSelector}
+                                </code>
+                              </div>
+                            )}
+                            {entity.overviewDashboard && (
+                              <div
+                                style={{
+                                  fontSize: 11,
+                                  color: 'var(--idp-fg-secondary)',
+                                }}
                               >
-                                <Button
-                                  size="small"
-                                  variant="contained"
-                                  color="primary"
-                                  startIcon={<AppsIcon />}
-                                  onClick={() =>
-                                    openInEmbeddedUi(
-                                      grafanaTargetUrl,
-                                      entity.key,
-                                    )
-                                  }
-                                >
-                                  Open in Grafana UI
-                                </Button>
-                                <Button
-                                  size="small"
-                                  variant="outlined"
-                                  onClick={() => handleInspectEntity(entity)}
-                                >
-                                  Browse Dashboards
-                                </Button>
-                              </Box>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                      {filteredEntities.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={4} align="center">
-                            <Typography
-                              variant="body2"
-                              color="textSecondary"
-                              style={{ padding: 16 }}
+                                Overview:{' '}
+                                <code>{entity.overviewDashboard}</code>
+                              </div>
+                            )}
+                            {entity.hostId && (
+                              <Tag minimal style={{ marginTop: 3 }}>
+                                host: {entity.hostId}
+                              </Tag>
+                            )}
+                          </td>
+                          <td
+                            style={{ textAlign: 'right', whiteSpace: 'nowrap' }}
+                          >
+                            <div
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 6,
+                              }}
                             >
-                              {entities.length === 0
-                                ? `No catalog entities are currently annotated with ${GRAFANA_ANNOTATION_DASHBOARD_SELECTOR}.`
-                                : 'No annotated entities match your filter.'}
-                            </Typography>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              )}
-            </Paper>
-          </Box>
-        )}
-      </Content>
-    </Page>
+                              <Button
+                                size="small"
+                                intent="primary"
+                                icon="application"
+                                onClick={() =>
+                                  openInEmbeddedUi(grafanaTargetUrl, entity.key)
+                                }
+                              >
+                                Open in Grafana UI
+                              </Button>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={() => handleInspectEntity(entity)}
+                              >
+                                Browse Dashboards
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredEntities.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={4}
+                          style={{
+                            textAlign: 'center',
+                            padding: 16,
+                            color: 'var(--idp-fg-muted)',
+                          }}
+                        >
+                          {entities.length === 0
+                            ? `No catalog entities are currently annotated with ${GRAFANA_ANNOTATION_DASHBOARD_SELECTOR}.`
+                            : 'No annotated entities match your filter.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </HTMLTable>
+              </div>
+            )}
+          </Section>
+        </div>
+      )}
+    </div>
   );
 };

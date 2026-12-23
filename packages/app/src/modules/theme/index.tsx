@@ -1,25 +1,25 @@
+import { Icon } from '@blueprintjs/core';
 import { createFrontendModule } from '@backstage/frontend-plugin-api';
-import { ThemeBlueprint } from '@backstage/plugin-app-react';
-import { UnifiedThemeProvider } from '@backstage/theme';
-import Brightness7Icon from '@material-ui/icons/Brightness7';
-import Brightness4Icon from '@material-ui/icons/Brightness4';
 import {
-  openChoreoDarkTheme,
-  openChoreoLightTheme,
-} from './openChoreoTheme';
+  AppRootWrapperBlueprint,
+  ThemeBlueprint,
+} from '@backstage/plugin-app-react';
+import { UnifiedThemeProvider } from '@backstage/theme';
+import { BlueprintRootWrapper } from './BlueprintRootWrapper';
+import { blueprintDarkTheme, blueprintLightTheme } from './blueprintTheme';
 
-export const openChoreoLightThemeExtension = ThemeBlueprint.make({
-  name: 'openchoreo-light',
+export const blueprintLightThemeExtension = ThemeBlueprint.make({
+  name: 'blueprint-light',
   params: {
     theme: {
-      id: 'openchoreo-light',
-      title: 'OpenChoreo Light',
+      id: 'blueprint-light',
+      title: 'Blueprint Light',
       variant: 'light',
-      icon: <Brightness7Icon />,
+      icon: <Icon icon="flash" />,
       Provider: ({ children }) => (
         <UnifiedThemeProvider
-          theme={openChoreoLightTheme}
-          themeName="openchoreo-light"
+          theme={blueprintLightTheme}
+          themeName="blueprint-light"
         >
           {children}
         </UnifiedThemeProvider>
@@ -28,27 +28,38 @@ export const openChoreoLightThemeExtension = ThemeBlueprint.make({
   },
 });
 
-export const openChoreoDarkThemeExtension = ThemeBlueprint.make({
-  name: 'openchoreo-dark',
+export const blueprintDarkThemeExtension = ThemeBlueprint.make({
+  name: 'blueprint-dark',
   params: {
     theme: {
-      id: 'openchoreo-dark',
-      title: 'OpenChoreo Dark',
+      id: 'blueprint-dark',
+      title: 'Blueprint Dark',
       variant: 'dark',
-      icon: <Brightness4Icon />,
+      icon: <Icon icon="moon" />,
       Provider: ({ children }) => (
         <UnifiedThemeProvider
-          theme={openChoreoDarkTheme}
-          themeName="openchoreo-dark"
+          theme={blueprintDarkTheme}
+          themeName="blueprint-dark"
         >
           {children}
         </UnifiedThemeProvider>
       ),
     },
+  },
+});
+
+export const blueprintRootWrapperExtension = AppRootWrapperBlueprint.make({
+  name: 'blueprint-provider',
+  params: {
+    component: BlueprintRootWrapper,
   },
 });
 
 export const themeModule = createFrontendModule({
   pluginId: 'app',
-  extensions: [openChoreoLightThemeExtension, openChoreoDarkThemeExtension],
+  extensions: [
+    blueprintLightThemeExtension,
+    blueprintDarkThemeExtension,
+    blueprintRootWrapperExtension,
+  ],
 });

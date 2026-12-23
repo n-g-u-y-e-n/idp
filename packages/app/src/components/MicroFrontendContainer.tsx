@@ -1,142 +1,30 @@
 import { ReactNode, useEffect, useState } from 'react';
 import {
-  Box,
-  Chip,
+  AnchorButton,
+  Button,
   Collapse,
-  IconButton,
-  LinearProgress,
-  Paper,
+  ProgressBar,
+  Tag,
   Tooltip,
-  Typography,
-} from '@material-ui/core';
-import { makeStyles } from '@material-ui/core/styles';
-import FullscreenIcon from '@material-ui/icons/Fullscreen';
-import FullscreenExitIcon from '@material-ui/icons/FullscreenExit';
-import HomeIcon from '@material-ui/icons/Home';
-import InfoOutlinedIcon from '@material-ui/icons/InfoOutlined';
-import LaunchIcon from '@material-ui/icons/Launch';
-import RefreshIcon from '@material-ui/icons/Refresh';
+} from '@blueprintjs/core';
 
 export interface MicroFrontendContainerProps {
-  /** Human-readable name of the embedded micro-frontend (used for toolbar & iframe title). */
   title: string;
-  /** Target URL loaded inside the embedded viewport. */
   src: string;
-  /** Optional subtle label badge shown next to the title (e.g. "Micro-Frontend"). */
   badge?: string;
-  /** Optional custom left-side toolbar content (e.g. tabs) that replaces the default title/URL pills. */
   leftContent?: ReactNode;
-  /** Optional host-to-micro-frontend controls rendered on the right side of the toolbar. */
   toolbarContent?: ReactNode;
-  /** Optional callback for resetting the embedded app back to its root URL. */
   onReset?: () => void;
-  /** Optional collapsible note for framing / auth instructions. */
   helpText?: ReactNode;
-  /** Minimum/target height of the embedded viewport when not in fullscreen mode. */
   minHeight?: number | string;
-  /** Removes outer border and rounded corners for edge-to-edge full-bleed portal embedding. */
   frameless?: boolean;
-  /** Hides the built-in toolbar (still displays a slim bar when fullscreen is active). */
   hideToolbar?: boolean;
-  /** Optional external reload counter to trigger an iframe reload when hideToolbar is true. */
   reloadKey?: number;
-  /** Optional controlled fullscreen state. */
   fullscreen?: boolean;
-  /** Optional controlled fullscreen change handler. */
   onFullscreenChange?: (fullscreen: boolean) => void;
-  /** Optional controlled help panel visibility. */
   showHelp?: boolean;
-  /** Optional iframe sandbox attribute if strict sandboxing is desired for untrusted origins. */
   sandbox?: string;
 }
-
-const useStyles = makeStyles(theme => ({
-  root: {
-    display: 'flex',
-    flexDirection: 'column',
-    overflow: 'hidden',
-    borderRadius: theme.shape.borderRadius,
-    backgroundColor: theme.palette.background.paper,
-  },
-  framelessRoot: {
-    border: 0,
-    borderRadius: 0,
-  },
-  fullscreenRoot: {
-    position: 'fixed',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    zIndex: theme.zIndex.modal + 10,
-    border: 0,
-    borderRadius: 0,
-    height: '100vh',
-    width: '100vw',
-  },
-  toolbar: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: theme.spacing(1),
-    padding: theme.spacing(0.5, 1.5),
-    minHeight: 44,
-    borderBottom: `1px solid ${theme.palette.divider}`,
-    backgroundColor: theme.palette.background.default,
-  },
-  titleGroup: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1),
-    minWidth: 0,
-  },
-  urlPill: {
-    maxWidth: 340,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    fontFamily: 'monospace',
-    fontSize: '0.75rem',
-    color: theme.palette.text.secondary,
-    padding: theme.spacing(0.25, 0.75),
-    borderRadius: theme.shape.borderRadius,
-    backgroundColor: theme.palette.action.hover,
-  },
-  controlsGroup: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: theme.spacing(0.5),
-  },
-  helpPanel: {
-    padding: theme.spacing(1, 1.5),
-    borderBottom: `1px solid ${theme.palette.divider}`,
-    backgroundColor: theme.palette.background.paper,
-  },
-  viewport: {
-    position: 'relative',
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    backgroundColor: theme.palette.background.default,
-  },
-  progressBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 2,
-  },
-  iframe: {
-    width: '100%',
-    flex: 1,
-    border: 0,
-    display: 'block',
-    backgroundColor: '#ffffff',
-  },
-}));
 
 export const MicroFrontendContainer = ({
   title,
@@ -146,7 +34,7 @@ export const MicroFrontendContainer = ({
   toolbarContent,
   onReset,
   helpText,
-  minHeight = 'calc(100vh - 96px)',
+  minHeight = 'calc(100vh - 86px)',
   frameless = false,
   hideToolbar = false,
   reloadKey = 0,
@@ -155,7 +43,6 @@ export const MicroFrontendContainer = ({
   showHelp: controlledShowHelp,
   sandbox,
 }: MicroFrontendContainerProps) => {
-  const classes = useStyles();
   const [internalFrameKey, setInternalFrameKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [internalFullscreen, setInternalFullscreen] = useState(false);
@@ -192,139 +79,193 @@ export const MicroFrontendContainer = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen, onFullscreenChange]);
 
-  const handleReload = () => {
-    setInternalFrameKey(prev => prev + 1);
-  };
-
   const shouldRenderToolbar = !hideToolbar || isFullscreen;
 
   return (
-    <Paper
-      variant={frameless ? 'elevation' : 'outlined'}
-      elevation={0}
-      className={`${classes.root} ${frameless ? classes.framelessRoot : ''} ${
-        isFullscreen ? classes.fullscreenRoot : ''
-      }`}
+    <div
       data-testid="micro-frontend-container"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        background: 'var(--idp-bg-surface)',
+        border: frameless || isFullscreen ? 0 : '1px solid var(--idp-border)',
+        borderRadius: frameless || isFullscreen ? 0 : 3,
+        ...(isFullscreen
+          ? {
+              position: 'fixed',
+              inset: 0,
+              zIndex: 40,
+              width: '100vw',
+              height: '100vh',
+            }
+          : {}),
+      }}
     >
       {shouldRenderToolbar && (
-        <Box className={classes.toolbar}>
-          <Box className={classes.titleGroup}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            padding: '4px 10px',
+            minHeight: 36,
+            borderBottom: '1px solid var(--idp-border)',
+            background: 'var(--idp-bg-subtle)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              minWidth: 0,
+            }}
+          >
             {leftContent && !isFullscreen ? (
               leftContent
             ) : (
               <>
-                <Typography variant="subtitle2" component="span">
-                  <strong>{title}</strong>
-                </Typography>
-                {badge && (
-                  <Chip size="small" variant="outlined" label={badge} />
-                )}
-                <Tooltip title={src}>
+                <strong style={{ fontSize: 12.5 }}>{title}</strong>
+                {badge && <Tag minimal>{badge}</Tag>}
+                <Tooltip content={src}>
                   <span
-                    className={classes.urlPill}
+                    className="idp-mono"
                     data-testid="micro-frontend-url"
+                    style={{
+                      maxWidth: 340,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      color: 'var(--idp-fg-secondary)',
+                      padding: '1px 6px',
+                      borderRadius: 3,
+                      background: 'var(--idp-bg-surface)',
+                      border: '1px solid var(--idp-border)',
+                    }}
                   >
                     {src}
                   </span>
                 </Tooltip>
               </>
             )}
-          </Box>
+          </div>
 
-          <Box className={classes.controlsGroup}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             {toolbarContent}
             {onReset && (
-              <Tooltip title="Return to home view">
-                <IconButton
+              <Tooltip content="Return to home view">
+                <Button
+                  variant="minimal"
                   size="small"
+                  icon="home"
                   aria-label={`Reset ${title}`}
                   onClick={onReset}
-                >
-                  <HomeIcon fontSize="small" />
-                </IconButton>
+                />
               </Tooltip>
             )}
-            <Tooltip title="Reload embedded view">
-              <IconButton
+            <Tooltip content="Reload embedded view">
+              <Button
+                variant="minimal"
                 size="small"
+                icon="refresh"
                 aria-label={`Reload ${title}`}
-                onClick={handleReload}
-              >
-                <RefreshIcon fontSize="small" />
-              </IconButton>
+                onClick={() => setInternalFrameKey(prev => prev + 1)}
+              />
             </Tooltip>
             {helpText && (
-              <Tooltip title="Embedding & sign-in info">
-                <IconButton
+              <Tooltip content="Embedding & sign-in info">
+                <Button
+                  variant="minimal"
                   size="small"
+                  icon="info-sign"
+                  intent={isHelpVisible ? 'primary' : 'none'}
                   aria-label={`Info for ${title}`}
-                  color={isHelpVisible ? 'primary' : 'default'}
                   onClick={() => setInternalShowHelp(prev => !prev)}
-                >
-                  <InfoOutlinedIcon fontSize="small" />
-                </IconButton>
+                />
               </Tooltip>
             )}
             <Tooltip
-              title={
+              content={
                 isFullscreen ? 'Exit fullscreen (Esc)' : 'Expand fullscreen'
               }
             >
-              <IconButton
+              <Button
+                variant="minimal"
                 size="small"
+                icon={isFullscreen ? 'minimize' : 'maximize'}
                 aria-label={
                   isFullscreen
                     ? `Exit fullscreen ${title}`
                     : `Fullscreen ${title}`
                 }
                 onClick={() => setFullscreen(!isFullscreen)}
-              >
-                {isFullscreen ? (
-                  <FullscreenExitIcon fontSize="small" />
-                ) : (
-                  <FullscreenIcon fontSize="small" />
-                )}
-              </IconButton>
+              />
             </Tooltip>
-            <Tooltip title={`Open in new tab (${src})`}>
-              <IconButton
+            <Tooltip content={`Open in new tab (${src})`}>
+              <AnchorButton
+                variant="minimal"
                 size="small"
+                icon="share"
                 aria-label={`Open ${title} in new tab`}
-                component="a"
                 href={src}
                 target="_blank"
                 rel="noopener noreferrer"
-              >
-                <LaunchIcon fontSize="small" />
-              </IconButton>
+              />
             </Tooltip>
-          </Box>
-        </Box>
+          </div>
+        </div>
       )}
 
       {helpText && (
-        <Collapse in={isHelpVisible}>
-          <Box className={classes.helpPanel}>{helpText}</Box>
+        <Collapse isOpen={isHelpVisible}>
+          <div
+            style={{
+              padding: '8px 12px',
+              borderBottom: '1px solid var(--idp-border)',
+              background: 'var(--idp-bg-surface)',
+              fontSize: 12,
+            }}
+          >
+            {helpText}
+          </div>
         </Collapse>
       )}
 
-      <Box
-        className={classes.viewport}
-        style={isFullscreen ? undefined : { height: minHeight, minHeight }}
+      <div
+        style={{
+          position: 'relative',
+          flex: 1,
+          display: 'flex',
+          flexDirection: 'column',
+          width: '100%',
+          ...(isFullscreen ? {} : { height: minHeight, minHeight }),
+        }}
       >
-        {loading && <LinearProgress className={classes.progressBar} />}
+        {loading && (
+          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2 }}>
+            <ProgressBar intent="primary" />
+          </div>
+        )}
         <iframe
           key={combinedFrameKey}
           title={title}
           src={src}
-          className={classes.iframe}
+          style={{
+            width: '100%',
+            flex: 1,
+            border: 0,
+            display: 'block',
+            background: '#ffffff',
+          }}
           allow="clipboard-read; clipboard-write; fullscreen"
           referrerPolicy="strict-origin-when-cross-origin"
           sandbox={sandbox}
           onLoad={() => setLoading(false)}
         />
-      </Box>
-    </Paper>
+      </div>
+    </div>
   );
 };

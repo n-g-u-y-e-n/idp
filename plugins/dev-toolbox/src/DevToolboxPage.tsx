@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import {
-  Box,
   Button,
-  Paper,
+  Callout,
+  FormGroup,
+  Section,
+  SectionCard,
   Tab,
   Tabs,
-  TextField,
-  Typography,
-} from '@material-ui/core';
-import { Content, Header, Page } from '@backstage/core-components';
+  Tag,
+  TextArea,
+} from '@blueprintjs/core';
 import {
   decodeBase64Utf8,
   decodeJwtUnsafe,
@@ -17,9 +18,13 @@ import {
   parseUnixTimestamp,
 } from './utils';
 
+type ToolTabId = 'json' | 'base64' | 'jwt' | 'timestamp';
+
 export const DevToolboxPage = () => {
-  const [tab, setTab] = useState(0);
-  const [input, setInput] = useState('{"service":"payment-process-api","replicas":3}');
+  const [tab, setTab] = useState<ToolTabId>('json');
+  const [input, setInput] = useState(
+    '{"service":"payment-process-api","replicas":3}',
+  );
   const [output, setOutput] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -34,53 +39,63 @@ export const DevToolboxPage = () => {
   };
 
   return (
-    <Page themeId="tool">
-      <Header
-        title="Dev Toolbox"
-        subtitle="Client-side JSON, Base64, JWT, and timestamp utilities"
-      />
+    <div className="idp-page">
+      <div className="idp-toolbar">
+        <div className="idp-toolbar-left">
+          <h1 className="idp-page-title">Dev Toolbox</h1>
+          <Tag minimal>Client-Side Only · Zero Network Egress</Tag>
+        </div>
+      </div>
 
-      <Content>
-        <Paper variant="outlined" style={{ padding: 16 }}>
-          <Tabs
-            value={tab}
-            onChange={(_e, v) => {
-              setTab(v);
-              setError(null);
-              setOutput('');
+      <Section compact title="Developer Utilities">
+        <SectionCard padded>
+          <div style={{ marginBottom: 12 }}>
+            <Tabs
+              id="idp-toolbox-tabs"
+              selectedTabId={tab}
+              onChange={id => {
+                setTab(id as ToolTabId);
+                setError(null);
+                setOutput('');
+              }}
+            >
+              <Tab id="json" title="JSON Format" icon="code" />
+              <Tab id="base64" title="Base64 / URL" icon="exchange" />
+              <Tab id="jwt" title="JWT Decoder" icon="key" />
+              <Tab id="timestamp" title="Timestamp & UUID" icon="time" />
+            </Tabs>
+          </div>
+
+          <FormGroup label="Input">
+            <TextArea
+              fill
+              rows={5}
+              className="idp-mono"
+              value={input}
+              onChange={e => setInput(e.target.value)}
+            />
+          </FormGroup>
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 6,
+              marginBottom: 12,
             }}
-            indicatorColor="primary"
-            textColor="primary"
-            style={{ marginBottom: 16 }}
           >
-            <Tab label="JSON Format" />
-            <Tab label="Base64 / URL" />
-            <Tab label="JWT Decoder" />
-            <Tab label="Timestamp & UUID" />
-          </Tabs>
-
-          <TextField
-            fullWidth
-            multiline
-            minRows={4}
-            variant="outlined"
-            label="Input"
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            style={{ marginBottom: 12 }}
-          />
-
-          <Box display="flex" flexWrap="wrap" style={{ gap: 8 }} mb={2}>
-            {tab === 0 && (
+            {tab === 'json' && (
               <>
                 <Button
-                  variant="contained"
-                  color="primary"
+                  size="small"
+                  intent="primary"
                   onClick={() => run(() => formatJson(input, false))}
                 >
                   Format
                 </Button>
                 <Button
+                  size="small"
                   variant="outlined"
                   onClick={() => run(() => formatJson(input, true))}
                 >
@@ -88,28 +103,31 @@ export const DevToolboxPage = () => {
                 </Button>
               </>
             )}
-            {tab === 1 && (
+            {tab === 'base64' && (
               <>
                 <Button
-                  variant="contained"
-                  color="primary"
+                  size="small"
+                  intent="primary"
                   onClick={() => run(() => encodeBase64Utf8(input))}
                 >
                   Base64 Encode
                 </Button>
                 <Button
+                  size="small"
                   variant="outlined"
                   onClick={() => run(() => decodeBase64Utf8(input))}
                 >
                   Base64 Decode
                 </Button>
                 <Button
+                  size="small"
                   variant="outlined"
                   onClick={() => run(() => encodeURIComponent(input))}
                 >
                   URL Encode
                 </Button>
                 <Button
+                  size="small"
                   variant="outlined"
                   onClick={() => run(() => decodeURIComponent(input))}
                 >
@@ -117,34 +135,37 @@ export const DevToolboxPage = () => {
                 </Button>
               </>
             )}
-            {tab === 2 && (
+            {tab === 'jwt' && (
               <>
                 <Button
-                  variant="contained"
-                  color="primary"
+                  size="small"
+                  intent="primary"
                   onClick={() =>
                     run(() => JSON.stringify(decodeJwtUnsafe(input), null, 2))
                   }
                 >
                   Decode JWT
                 </Button>
-                <Typography variant="caption" color="textSecondary" style={{ alignSelf: 'center' }}>
+                <span style={{ fontSize: 11.5, color: 'var(--idp-fg-muted)' }}>
                   Does not verify signatures.
-                </Typography>
+                </span>
               </>
             )}
-            {tab === 3 && (
+            {tab === 'timestamp' && (
               <>
                 <Button
-                  variant="contained"
-                  color="primary"
+                  size="small"
+                  intent="primary"
                   onClick={() =>
-                    run(() => JSON.stringify(parseUnixTimestamp(input), null, 2))
+                    run(() =>
+                      JSON.stringify(parseUnixTimestamp(input), null, 2),
+                    )
                   }
                 >
                   Convert
                 </Button>
                 <Button
+                  size="small"
                   variant="outlined"
                   onClick={() =>
                     run(() =>
@@ -159,7 +180,8 @@ export const DevToolboxPage = () => {
               </>
             )}
             <Button
-              variant="text"
+              size="small"
+              variant="minimal"
               onClick={() => {
                 setInput('');
                 setOutput('');
@@ -168,25 +190,25 @@ export const DevToolboxPage = () => {
             >
               Clear
             </Button>
-          </Box>
+          </div>
 
           {error && (
-            <Typography color="error" variant="body2" style={{ marginBottom: 8 }}>
+            <Callout intent="danger" style={{ marginBottom: 12 }}>
               {error}
-            </Typography>
+            </Callout>
           )}
 
-          <TextField
-            fullWidth
-            multiline
-            minRows={4}
-            variant="outlined"
-            label="Output"
-            value={output}
-            InputProps={{ readOnly: true }}
-          />
-        </Paper>
-      </Content>
-    </Page>
+          <FormGroup label="Output">
+            <TextArea
+              fill
+              readOnly
+              rows={7}
+              className="idp-mono"
+              value={output}
+            />
+          </FormGroup>
+        </SectionCard>
+      </Section>
+    </div>
   );
 };

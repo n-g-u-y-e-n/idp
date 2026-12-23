@@ -1,25 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Box,
   Button,
-  Card,
-  CardActions,
-  CardContent,
-  Chip,
-  Grid,
-  Paper,
-  TextField,
-  Typography,
-} from '@material-ui/core';
-import DeleteOutlineIcon from '@material-ui/icons/DeleteOutline';
-import PlayArrowIcon from '@material-ui/icons/PlayArrow';
-import SaveIcon from '@material-ui/icons/Save';
-import {
-  Content,
-  Header,
-  Page,
-  Progress,
-} from '@backstage/core-components';
+  Callout,
+  FormGroup,
+  InputGroup,
+  Intent,
+  ProgressBar,
+  Section,
+  SectionCard,
+  Tag,
+} from '@blueprintjs/core';
 import { useApi } from '@backstage/frontend-plugin-api';
 import { ConnectionStatus } from '@internal/shared-types';
 import {
@@ -34,33 +24,11 @@ interface FormDraft {
   token: string;
 }
 
-function statusChipStyle(status: ConnectionStatus) {
-  if (status === 'CONNECTED') {
-    return {
-      backgroundColor: 'var(--bui-bg-success, rgba(46, 125, 50, 0.2))',
-      color: 'var(--bui-fg-success, #4caf50)',
-      fontWeight: 600,
-    };
-  }
-  if (status === 'NOT_CONFIGURED') {
-    return {
-      backgroundColor: 'var(--bui-bg-neutral-2, rgba(160, 160, 160, 0.2))',
-      color: 'var(--bui-fg-secondary, #b0b0b0)',
-      fontWeight: 600,
-    };
-  }
-  if (status === 'UNAVAILABLE') {
-    return {
-      backgroundColor: 'var(--bui-bg-warning, rgba(237, 108, 2, 0.2))',
-      color: 'var(--bui-fg-warning, #ff9800)',
-      fontWeight: 600,
-    };
-  }
-  return {
-    backgroundColor: 'var(--bui-bg-danger, rgba(211, 47, 47, 0.2))',
-    color: 'var(--bui-fg-danger, #f44336)',
-    fontWeight: 600,
-  };
+function statusIntent(status: ConnectionStatus): Intent {
+  if (status === 'CONNECTED') return Intent.SUCCESS;
+  if (status === 'NOT_CONFIGURED') return Intent.NONE;
+  if (status === 'UNAVAILABLE') return Intent.WARNING;
+  return Intent.DANGER;
 }
 
 export const UserConnectionsPanel = () => {
@@ -222,18 +190,21 @@ export const UserConnectionsPanel = () => {
   };
 
   return (
-    <Box>
-      {loading && <Progress />}
-
+    <div>
+      {loading && <ProgressBar intent="primary" />}
       {globalError && (
-        <Paper variant="outlined" style={{ padding: 12, marginBottom: 16 }}>
-          <Typography color="error" variant="body2">
-            {globalError}
-          </Typography>
-        </Paper>
+        <Callout intent="danger" style={{ marginBottom: 12 }}>
+          {globalError}
+        </Callout>
       )}
 
-      <Grid container spacing={2}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+          gap: 12,
+        }}
+      >
         {items.map(item => {
           const draft = drafts[item.provider] ?? {
             baseUrl: item.baseUrl,
@@ -245,139 +216,95 @@ export const UserConnectionsPanel = () => {
           const isHighlighted = highlightedProvider === item.provider;
 
           return (
-            <Grid item xs={12} md={6} key={item.provider}>
-              <Card
-                variant="outlined"
-                style={{
-                  height: '100%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  borderColor: isHighlighted ? '#1976d2' : undefined,
-                  borderWidth: isHighlighted ? 2 : 1,
-                }}
-              >
-                <CardContent style={{ flexGrow: 1, paddingBottom: 16 }}>
-                  <Box
-                    display="flex"
-                    justifyContent="space-between"
-                    alignItems="center"
-                    style={{ gap: 8 }}
-                    mb={1}
+            <Section
+              key={item.provider}
+              compact
+              title={item.label}
+              subtitle={item.description}
+              style={
+                isHighlighted
+                  ? { border: '2px solid var(--idp-accent)' }
+                  : undefined
+              }
+              rightElement={
+                <Tag minimal intent={statusIntent(item.status)}>
+                  {item.status}
+                </Tag>
+              }
+            >
+              <SectionCard padded>
+                {item.configured && (
+                  <Callout
+                    intent="none"
+                    style={{ marginBottom: 10, fontSize: 12 }}
                   >
-                    <Typography variant="h6">{item.label}</Typography>
-                    <Chip
-                      size="small"
-                      label={item.status}
-                      style={{ ...statusChipStyle(item.status), flexShrink: 0 }}
-                    />
-                  </Box>
-                  <Typography
-                    variant="body2"
-                    color="textSecondary"
-                    style={{ marginBottom: 16 }}
-                  >
-                    {item.description}
-                  </Typography>
-
-                  {item.configured && (
-                    <Box
-                      mb={2}
-                      p={1.25}
-                      style={{
-                        borderRadius: 6,
-                        backgroundColor:
-                          'var(--bui-bg-neutral-1-hover, rgba(255, 255, 255, 0.05))',
-                      }}
-                    >
-                      <Typography variant="caption" display="block">
-                        Stored Token: <code>{item.maskedToken}</code>
-                      </Typography>
-                      {item.updatedAt && (
-                        <Typography
-                          variant="caption"
-                          color="textSecondary"
-                          display="block"
-                        >
-                          Updated: {new Date(item.updatedAt).toLocaleString()}
-                          {item.lastVerifiedAt
-                            ? ` · Last Verified: ${new Date(item.lastVerifiedAt).toLocaleString()}`
-                            : ''}
-                        </Typography>
-                      )}
-                    </Box>
-                  )}
-
-                  <Box display="flex" flexDirection="column" style={{ gap: 14 }}>
-                    <TextField
-                      size="small"
-                      variant="outlined"
-                      label="Base URL"
-                      fullWidth
-                      value={draft.baseUrl}
-                      onChange={e =>
-                        updateDraft(item.provider, 'baseUrl', e.target.value)
-                      }
-                    />
-                    {item.requiresUsername && (
-                      <TextField
-                        size="small"
-                        variant="outlined"
-                        label="Username or Email"
-                        placeholder="user@example.com"
-                        fullWidth
-                        value={draft.username}
-                        onChange={e =>
-                          updateDraft(item.provider, 'username', e.target.value)
-                        }
-                      />
+                    <div>
+                      Stored Token: <code>{item.maskedToken}</code>
+                    </div>
+                    {item.updatedAt && (
+                      <div style={{ color: 'var(--idp-fg-muted)' }}>
+                        Updated: {new Date(item.updatedAt).toLocaleString()}
+                      </div>
                     )}
-                    <TextField
-                      size="small"
-                      variant="outlined"
-                      type="password"
-                      label={item.configured ? 'Replace Token' : 'Access Token'}
-                      placeholder={
-                        item.provider === 'gitlab'
-                          ? 'glpat-xxxxxxxxxxxxxxxxxxxx'
-                          : 'Enter API token'
-                      }
-                      fullWidth
-                      value={draft.token}
+                  </Callout>
+                )}
+
+                <FormGroup label="Base URL">
+                  <InputGroup
+                    value={draft.baseUrl}
+                    onChange={e =>
+                      updateDraft(item.provider, 'baseUrl', e.target.value)
+                    }
+                  />
+                </FormGroup>
+
+                {item.requiresUsername && (
+                  <FormGroup label="Username or Email">
+                    <InputGroup
+                      placeholder="user@example.com"
+                      value={draft.username}
                       onChange={e =>
-                        updateDraft(item.provider, 'token', e.target.value)
+                        updateDraft(item.provider, 'username', e.target.value)
                       }
                     />
-                  </Box>
+                  </FormGroup>
+                )}
 
-                  {(msg || item.lastError) && (
-                    <Box mt={1.5}>
-                      <Typography
-                        variant="caption"
-                        color={
-                          msg?.type === 'error' || (!msg && item.lastError)
-                            ? 'error'
-                            : 'primary'
-                        }
-                      >
-                        {msg?.text ?? item.lastError}
-                      </Typography>
-                    </Box>
-                  )}
-                </CardContent>
-
-                <CardActions
-                  style={{
-                    padding: '12px 16px',
-                    gap: 8,
-                    borderTop:
-                      '1px solid var(--bui-border-1, rgba(255, 255, 255, 0.1))',
-                  }}
+                <FormGroup
+                  label={item.configured ? 'Replace Token' : 'Access Token'}
                 >
+                  <InputGroup
+                    type="password"
+                    placeholder={
+                      item.provider === 'gitlab'
+                        ? 'glpat-xxxxxxxxxxxxxxxxxxxx'
+                        : 'Enter API token'
+                    }
+                    value={draft.token}
+                    onChange={e =>
+                      updateDraft(item.provider, 'token', e.target.value)
+                    }
+                  />
+                </FormGroup>
+
+                {(msg || item.lastError) && (
+                  <Callout
+                    intent={
+                      msg?.type === 'error' || (!msg && item.lastError)
+                        ? 'danger'
+                        : 'primary'
+                    }
+                    style={{ marginBottom: 10, fontSize: 12 }}
+                  >
+                    {msg?.text ?? item.lastError}
+                  </Callout>
+                )}
+
+                <div style={{ display: 'flex', gap: 6 }}>
                   <Button
                     size="small"
-                    variant="contained"
-                    color="primary"
-                    startIcon={<SaveIcon />}
+                    intent="primary"
+                    icon="floppy-disk"
                     disabled={isBusy}
                     onClick={() => handleSave(item)}
                   >
@@ -386,7 +313,7 @@ export const UserConnectionsPanel = () => {
                   <Button
                     size="small"
                     variant="outlined"
-                    startIcon={<PlayArrowIcon />}
+                    icon="play"
                     disabled={isBusy || !item.configured}
                     onClick={() => handleTest(item)}
                   >
@@ -395,38 +322,41 @@ export const UserConnectionsPanel = () => {
                   {item.configured && (
                     <Button
                       size="small"
-                      color="secondary"
-                      startIcon={<DeleteOutlineIcon />}
+                      variant="minimal"
+                      intent="danger"
+                      icon="trash"
                       disabled={isBusy}
                       onClick={() => handleDelete(item)}
                     >
                       Remove
                     </Button>
                   )}
-                </CardActions>
-              </Card>
-            </Grid>
+                </div>
+              </SectionCard>
+            </Section>
           );
         })}
-      </Grid>
-    </Box>
+      </div>
+    </div>
   );
 };
 
 export const UserConnectionsSettingsTab = () => (
-  <Box p={3} style={{ boxSizing: 'border-box', width: '100%' }}>
+  <div style={{ padding: 14 }}>
     <UserConnectionsPanel />
-  </Box>
+  </div>
 );
 
 export const UserConnectionsPage = () => (
-  <Page themeId="tool">
-    <Header
-      title="Connections"
-      subtitle="Personal access tokens for external tools"
-    />
-    <Content>
-      <UserConnectionsPanel />
-    </Content>
-  </Page>
+  <div className="idp-page">
+    <div className="idp-toolbar">
+      <div className="idp-toolbar-left">
+        <h1 className="idp-page-title">Integration Connections</h1>
+        <Tag minimal intent="primary" icon="lock">
+          AES-256-GCM Per-User Encrypted Vault
+        </Tag>
+      </div>
+    </div>
+    <UserConnectionsPanel />
+  </div>
 );

@@ -1,4 +1,4 @@
-import VpnKeyIcon from '@material-ui/icons/VpnKey';
+import { Icon } from '@blueprintjs/core';
 import {
   ApiBlueprint,
   createFrontendPlugin,
@@ -29,7 +29,7 @@ const userConnectionsPage = PageBlueprint.make({
   params: {
     path: '/connections',
     title: 'Connections',
-    icon: <VpnKeyIcon />,
+    icon: <Icon icon="key" />,
     routeRef: userConnectionsRouteRef,
     loader: () =>
       import('./UserConnectionsPage').then(m => <m.UserConnectionsPage />),

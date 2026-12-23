@@ -1,36 +1,20 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import {
-  Box,
+  AnchorButton,
   Button,
-  Chip,
-  IconButton,
-  Link,
-  MenuItem,
-  Paper,
-  Select,
+  Callout,
+  HTMLSelect,
+  HTMLTable,
+  InputGroup,
+  ProgressBar,
+  Section,
+  SectionCard,
   Tab,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   Tabs,
-  TextField,
+  Tag,
   Tooltip,
-  Typography,
-} from '@material-ui/core';
-import { makeStyles } from '@material-ui/core/styles';
-import AppsIcon from '@material-ui/icons/Apps';
-import FullscreenIcon from '@material-ui/icons/Fullscreen';
-import HomeIcon from '@material-ui/icons/Home';
-import InfoOutlinedIcon from '@material-ui/icons/InfoOutlined';
-import LaunchIcon from '@material-ui/icons/Launch';
-import LockIcon from '@material-ui/icons/Lock';
-import RefreshIcon from '@material-ui/icons/Refresh';
-import SearchIcon from '@material-ui/icons/Search';
-import { Content, Page, Progress } from '@backstage/core-components';
+} from '@blueprintjs/core';
 import { configApiRef, useApi } from '@backstage/frontend-plugin-api';
 import {
   CATALOG_FILTER_EXISTS,
@@ -47,52 +31,6 @@ const VAULT_SECRET_ENGINE_ANNOTATION = 'vault.io/secrets-engine';
 const DEFAULT_VAULT_SECRET_ENGINE = 'secrets';
 
 type VaultTab = 'embedded' | 'browser';
-
-const useStyles = makeStyles(theme => ({
-  topBar: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: theme.spacing(1),
-    padding: theme.spacing(0, 1.5),
-    minHeight: 44,
-    borderBottom: `1px solid ${theme.palette.divider}`,
-    backgroundColor: theme.palette.background.paper,
-  },
-  tabs: {
-    minHeight: 44,
-  },
-  tab: {
-    minHeight: 44,
-    minWidth: 'auto',
-    padding: theme.spacing(0.75, 1.5),
-    textTransform: 'none',
-    fontWeight: 600,
-    fontSize: '0.85rem',
-  },
-  tabLabel: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: theme.spacing(0.75),
-  },
-  controls: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: theme.spacing(0.5),
-    padding: theme.spacing(0.5, 0),
-  },
-  entitySelect: {
-    minWidth: 220,
-    maxWidth: 340,
-    fontSize: '0.8125rem',
-    '& .MuiSelect-select': {
-      paddingTop: 5,
-      paddingBottom: 5,
-    },
-  },
-}));
 
 function buildVaultUiListUrl(
   baseUrl: string,
@@ -155,10 +93,10 @@ interface VaultAnnotatedEntity {
 }
 
 export const VaultPage = () => {
-  const classes = useStyles();
   const configApi = useApi(configApiRef);
   const vaultApi = useApi(vaultApiRef);
   const catalogApi = useApi(catalogApiRef);
+  const navigate = useNavigate();
 
   const browserRef = useRef<HTMLDivElement | null>(null);
 
@@ -172,7 +110,6 @@ export const VaultPage = () => {
 
   const defaultVaultUiUrl = `${vaultBaseUrl}/ui/vault`;
 
-  // Micro-frontend shell state
   const [activeTab, setActiveTab] = useState<VaultTab>('embedded');
   const [embeddedUrl, setEmbeddedUrl] = useState<string>(defaultVaultUiUrl);
   const [selectedEntityKey, setSelectedEntityKey] = useState<string>('');
@@ -180,7 +117,6 @@ export const VaultPage = () => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
 
-  // Secret Path Browser state
   const [secretPath, setSecretPath] = useState('');
   const [secretEngine, setSecretEngine] = useState('');
   const [activePath, setActivePath] = useState<string | null>(null);
@@ -199,7 +135,6 @@ export const VaultPage = () => {
     string | undefined
   >(undefined);
 
-  // Vault-Annotated Catalog Entities state
   const [entities, setEntities] = useState<VaultAnnotatedEntity[]>([]);
   const [entitiesLoading, setEntitiesLoading] = useState(true);
   const [entitiesError, setEntitiesError] = useState<string | null>(null);
@@ -313,7 +248,7 @@ export const VaultPage = () => {
           );
           setFallbackCreateUrl(createUrl);
         } catch {
-          // Ignore fallback URL errors when Vault backend is unavailable
+          // ignore
         }
       } finally {
         setSecretsLoading(false);
@@ -355,210 +290,168 @@ export const VaultPage = () => {
   const createUrl = secretsResponse?.createUrl ?? fallbackCreateUrl;
 
   return (
-    <Page themeId="tool">
-      <Content noPadding>
-        {/* Single compact unified bar: tabs on left, micro-frontend controls on right */}
-        <Box className={classes.topBar}>
-          <Tabs
-            value={activeTab}
-            onChange={(_, value: VaultTab) => setActiveTab(value)}
-            indicatorColor="primary"
-            textColor="primary"
-            className={classes.tabs}
-          >
-            <Tab
-              value="embedded"
-              className={classes.tab}
-              label={
-                <span className={classes.tabLabel}>
-                  <AppsIcon fontSize="small" />
-                  Embedded Vault UI
-                </span>
-              }
-            />
-            <Tab
-              value="browser"
-              className={classes.tab}
-              label={
-                <span className={classes.tabLabel}>
-                  <SearchIcon fontSize="small" />
-                  Catalog &amp; Secret Browser ({entities.length})
-                </span>
-              }
-            />
-          </Tabs>
-
-          {activeTab === 'embedded' && (
-            <Box className={classes.controls}>
-              <Select
-                variant="outlined"
-                value={selectedEntityKey}
-                onChange={e => handleJumpToEntity(String(e.target.value))}
-                displayEmpty
-                className={classes.entitySelect}
-                inputProps={{ 'aria-label': 'Jump to catalog entity' }}
-              >
-                <MenuItem value="">
-                  <em>Vault UI Home</em>
-                </MenuItem>
-                {entities.map(entity => (
-                  <MenuItem key={entity.key} value={entity.key}>
-                    {entity.title ?? entity.name} ({entity.secretPath})
-                  </MenuItem>
-                ))}
-              </Select>
-              <Tooltip title="Return to Vault UI home">
-                <IconButton
-                  size="small"
-                  aria-label="Reset HashiCorp Vault UI"
-                  onClick={resetEmbeddedUi}
-                >
-                  <HomeIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Reload embedded Vault UI">
-                <IconButton
-                  size="small"
-                  aria-label="Reload HashiCorp Vault UI"
-                  onClick={() => setReloadKey(prev => prev + 1)}
-                >
-                  <RefreshIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Embedding & sign-in info">
-                <IconButton
-                  size="small"
-                  aria-label="Info for HashiCorp Vault UI"
-                  color={showHelp ? 'primary' : 'default'}
-                  onClick={() => setShowHelp(prev => !prev)}
-                >
-                  <InfoOutlinedIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Expand fullscreen">
-                <IconButton
-                  size="small"
-                  aria-label="Fullscreen HashiCorp Vault UI"
-                  onClick={() => setIsFullscreen(true)}
-                >
-                  <FullscreenIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={`Open in new tab (${embeddedUrl})`}>
-                <IconButton
-                  size="small"
-                  aria-label="Open HashiCorp Vault UI in new tab"
-                  component="a"
-                  href={embeddedUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <LaunchIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            </Box>
-          )}
-        </Box>
-
-        {/* Tab 1: Full-bleed Micro-Frontend Embedded Vault UI (kept mounted to preserve session state) */}
-        <Box display={activeTab === 'embedded' ? 'block' : 'none'}>
-          <MicroFrontendContainer
-            title="HashiCorp Vault UI"
-            badge="Micro-Frontend"
-            src={embeddedUrl}
-            frameless
-            hideToolbar
-            reloadKey={reloadKey}
-            fullscreen={isFullscreen}
-            onFullscreenChange={setIsFullscreen}
-            showHelp={showHelp}
-            minHeight="calc(100vh - 96px)"
-            onReset={resetEmbeddedUi}
-            helpText={
-              <Box display="flex" flexDirection="column" style={{ gap: 4 }}>
-                <Typography variant="caption" color="textPrimary">
-                  <strong>Active URL:</strong> <code>{embeddedUrl}</code> —
-                  isolated in Vault&apos;s origin (<code>{vaultBaseUrl}</code>)
-                  so Backstage never intercepts credentials or secret values.
-                </Typography>
-                <Typography variant="caption" color="textSecondary">
-                  <strong>Local Dev Sign-in:</strong> Select <code>Token</code>{' '}
-                  auth and enter <code>dev-placeholder</code>. For external
-                  Vault clusters, allow this portal origin via{' '}
-                  <code>
-                    vault write sys/config/ui/headers/Content-Security-Policy
-                  </code>{' '}
-                  with <code>frame-ancestors</code>.
-                </Typography>
-              </Box>
-            }
+    <div className="idp-page--flush">
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 8,
+          padding: '4px 12px',
+          minHeight: 38,
+          borderBottom: '1px solid var(--idp-border)',
+          background: 'var(--idp-bg-surface)',
+        }}
+      >
+        <Tabs
+          id="idp-vault-tabs"
+          selectedTabId={activeTab}
+          onChange={id => setActiveTab(id as VaultTab)}
+        >
+          <Tab id="embedded" title="Embedded Vault UI" icon="application" />
+          <Tab
+            id="browser"
+            title={`Catalog & Secret Browser (${entities.length})`}
+            icon="search"
           />
-        </Box>
+        </Tabs>
 
-        {/* Tab 2: Secret Path Browser & Vault-Annotated Catalog Entities */}
-        {activeTab === 'browser' && (
-          <Box
-            p={2.5}
-            display="flex"
-            flexDirection="column"
-            style={{ gap: 20 }}
-          >
-            {/* Section 1: Secret Path Browser */}
-            <Paper
-              ref={browserRef}
-              variant="outlined"
-              style={{ padding: 16 }}
+        {activeTab === 'embedded' && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <HTMLSelect
+              aria-label="Jump to catalog entity"
+              value={selectedEntityKey}
+              onChange={e => handleJumpToEntity(e.target.value)}
             >
-              <Box
-                display="flex"
-                alignItems="center"
-                justifyContent="space-between"
-                flexWrap="wrap"
-                style={{ gap: 8 }}
-                mb={1}
-              >
-                <Box display="flex" alignItems="center" style={{ gap: 8 }}>
-                  <LockIcon fontSize="small" color="primary" />
-                  <Typography variant="h6">Secret Path Browser</Typography>
-                </Box>
-                <Typography variant="caption" color="textSecondary">
-                  Metadata &amp; Vault UI deep-links only — secret values are
-                  never exposed through Backstage APIs.
-                </Typography>
-              </Box>
+              <option value="">Vault UI Home</option>
+              {entities.map(entity => (
+                <option key={entity.key} value={entity.key}>
+                  {entity.title ?? entity.name} ({entity.secretPath})
+                </option>
+              ))}
+            </HTMLSelect>
+            <Tooltip content="Return to Vault UI home">
+              <Button
+                variant="minimal"
+                size="small"
+                icon="home"
+                aria-label="Reset HashiCorp Vault UI"
+                onClick={resetEmbeddedUi}
+              />
+            </Tooltip>
+            <Tooltip content="Reload embedded Vault UI">
+              <Button
+                variant="minimal"
+                size="small"
+                icon="refresh"
+                aria-label="Reload HashiCorp Vault UI"
+                onClick={() => setReloadKey(prev => prev + 1)}
+              />
+            </Tooltip>
+            <Tooltip content="Embedding & sign-in info">
+              <Button
+                variant="minimal"
+                size="small"
+                icon="info-sign"
+                intent={showHelp ? 'primary' : 'none'}
+                aria-label="Info for HashiCorp Vault UI"
+                onClick={() => setShowHelp(prev => !prev)}
+              />
+            </Tooltip>
+            <Tooltip content="Expand fullscreen">
+              <Button
+                variant="minimal"
+                size="small"
+                icon="maximize"
+                aria-label="Fullscreen HashiCorp Vault UI"
+                onClick={() => setIsFullscreen(true)}
+              />
+            </Tooltip>
+            <Tooltip content={`Open in new tab (${embeddedUrl})`}>
+              <AnchorButton
+                variant="minimal"
+                size="small"
+                icon="share"
+                aria-label="Open HashiCorp Vault UI in new tab"
+                href={embeddedUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              />
+            </Tooltip>
+          </div>
+        )}
+      </div>
 
-              <form onSubmit={handleBrowseSubmit}>
-                <Box
-                  display="flex"
-                  flexWrap="wrap"
-                  alignItems="center"
-                  style={{ gap: 12 }}
-                  mt={1}
-                  mb={2}
+      <div style={{ display: activeTab === 'embedded' ? 'block' : 'none' }}>
+        <MicroFrontendContainer
+          title="HashiCorp Vault UI"
+          badge="Micro-Frontend"
+          src={embeddedUrl}
+          frameless
+          hideToolbar
+          reloadKey={reloadKey}
+          fullscreen={isFullscreen}
+          onFullscreenChange={setIsFullscreen}
+          showHelp={showHelp}
+          minHeight="calc(100vh - 82px)"
+          onReset={resetEmbeddedUi}
+          helpText={
+            <div>
+              <div>
+                <strong>Active URL:</strong> <code>{embeddedUrl}</code> —
+                isolated in Vault&apos;s origin (<code>{vaultBaseUrl}</code>) so
+                Backstage never intercepts credentials or secret values.
+              </div>
+              <div style={{ color: 'var(--idp-fg-secondary)', marginTop: 2 }}>
+                Allow this portal origin via Vault UI CSP{' '}
+                <code>frame-ancestors</code>.
+              </div>
+            </div>
+          }
+        />
+      </div>
+
+      {activeTab === 'browser' && (
+        <div
+          className="idp-page"
+          style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
+          <div ref={browserRef}>
+            <Section
+              compact
+              title="Secret Path Browser"
+              subtitle="Metadata & Vault UI deep-links only — secret values are never exposed through Backstage APIs."
+              icon="lock"
+            >
+              <SectionCard padded>
+                <form
+                  onSubmit={handleBrowseSubmit}
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 8,
+                    marginBottom: 10,
+                  }}
                 >
-                  <TextField
-                    size="small"
-                    variant="outlined"
-                    label="Secret Path"
-                    placeholder="e.g. uat/payment/payment-process-api"
+                  <InputGroup
+                    leftIcon="folder-close"
+                    placeholder="Secret path (e.g. uat/payment/payment-process-api)"
                     value={secretPath}
                     onChange={e => setSecretPath(e.target.value)}
-                    style={{ minWidth: 320, flex: '2 1 280px' }}
+                    style={{ minWidth: 280 }}
                   />
-                  <TextField
-                    size="small"
-                    variant="outlined"
-                    label="Secrets Engine (optional)"
-                    placeholder="default from app-config"
+                  <InputGroup
+                    placeholder="Secrets engine (optional)"
                     value={secretEngine}
                     onChange={e => setSecretEngine(e.target.value)}
-                    style={{ minWidth: 200, flex: '1 1 180px' }}
+                    style={{ minWidth: 180 }}
                   />
                   <Button
                     type="submit"
-                    variant="contained"
-                    color="primary"
-                    startIcon={<SearchIcon />}
+                    intent="primary"
+                    icon="search"
                     disabled={secretsLoading || !secretPath.trim()}
                   >
                     Browse Secrets
@@ -567,376 +460,299 @@ export const VaultPage = () => {
                     <>
                       <Button
                         variant="outlined"
-                        color="primary"
                         size="small"
-                        startIcon={<AppsIcon />}
+                        icon="application"
                         onClick={() =>
                           openInEmbeddedUi(secretsResponse.vaultUrl!)
                         }
                       >
                         Open in Portal
                       </Button>
-                      <Button
+                      <AnchorButton
                         variant="outlined"
                         size="small"
-                        component="a"
+                        endIcon="share"
                         href={secretsResponse.vaultUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        endIcon={<LaunchIcon />}
                       >
                         Open in Vault
-                      </Button>
+                      </AnchorButton>
                     </>
                   )}
                   {createUrl && (
                     <Button
                       variant="outlined"
                       size="small"
+                      icon="plus"
                       onClick={() => openInEmbeddedUi(createUrl)}
                     >
                       Create Secret
                     </Button>
                   )}
-                </Box>
-              </form>
+                </form>
 
-              {secretsLoading && <Progress />}
+                {secretsLoading && <ProgressBar intent="primary" />}
 
-              {secretsError && (
-                <Paper
-                  variant="outlined"
-                  style={{ padding: 12, marginBottom: 12 }}
-                >
-                  <Typography color="error" variant="body2">
-                    <strong>{secretsError.summary}</strong>
-                  </Typography>
-                  {secretsError.detail && (
-                    <Typography
-                      color="error"
-                      variant="caption"
-                      component="p"
-                      style={{ marginTop: 4 }}
-                    >
-                      {secretsError.detail}
-                    </Typography>
-                  )}
-                  {secretsError.isConnectivityOrServerError && (
-                    <Typography
-                      variant="caption"
-                      color="textSecondary"
-                      component="p"
-                      style={{ marginTop: 6 }}
-                    >
-                      Check that HashiCorp Vault is reachable at{' '}
-                      <code>vault.baseUrl</code> (default{' '}
-                      <code>http://localhost:8200</code>), that{' '}
-                      <code>vault.token</code> / <code>VAULT_TOKEN</code> is
-                      valid, and that <code>vault.secretEngine</code> matches
-                      your KV mount (plugin default is <code>secrets</code>;
-                      Vault dev mode uses <code>secret</code>).
-                    </Typography>
-                  )}
-                </Paper>
-              )}
-
-              {activePath && secretsResponse && (
-                <Box>
-                  <Typography
-                    variant="body2"
-                    color="textSecondary"
-                    style={{ marginBottom: 8 }}
+                {secretsError && (
+                  <Callout
+                    intent="danger"
+                    title={secretsError.summary}
+                    style={{ marginBottom: 10 }}
                   >
-                    Path: <code>{activePath}</code>
-                    {activeEngine ? (
-                      <>
-                        {' '}
-                        (Engine: <code>{activeEngine}</code>)
-                      </>
-                    ) : null}{' '}
-                    — {secretsResponse.secrets.length} secret
-                    {secretsResponse.secrets.length === 1 ? '' : 's'} found
-                  </Typography>
-                  <TableContainer style={{ overflowX: 'auto' }}>
-                    <Table size="small">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            Secret Name
-                          </TableCell>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            Path
-                          </TableCell>
-                          <TableCell
-                            align="right"
-                            style={{ whiteSpace: 'nowrap' }}
-                          >
-                            Vault UI
-                          </TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {secretsResponse.secrets.map(secret => (
-                          <TableRow key={`${secret.path}/${secret.name}`}>
-                            <TableCell style={{ whiteSpace: 'nowrap' }}>
-                              <strong>{secret.name}</strong>
-                            </TableCell>
-                            <TableCell>
-                              <code>{secret.path}</code>
-                            </TableCell>
-                            <TableCell
-                              align="right"
-                              style={{ whiteSpace: 'nowrap' }}
-                            >
-                              <Box
-                                display="inline-flex"
-                                alignItems="center"
-                                style={{ gap: 8 }}
-                              >
-                                <Button
-                                  size="small"
-                                  color="primary"
-                                  onClick={() =>
-                                    openInEmbeddedUi(secret.showUrl)
-                                  }
+                    {secretsError.detail && <div>{secretsError.detail}</div>}
+                    {secretsError.isConnectivityOrServerError && (
+                      <div style={{ marginTop: 4 }}>
+                        Check that HashiCorp Vault is reachable at{' '}
+                        <code>vault.baseUrl</code> and that{' '}
+                        <code>VAULT_TOKEN</code> is valid.
+                      </div>
+                    )}
+                  </Callout>
+                )}
+
+                {activePath && secretsResponse && (
+                  <div>
+                    <div
+                      style={{
+                        marginBottom: 8,
+                        fontSize: 12,
+                        color: 'var(--idp-fg-secondary)',
+                      }}
+                    >
+                      Path: <code>{activePath}</code>
+                      {activeEngine ? (
+                        <>
+                          {' '}
+                          (Engine: <code>{activeEngine}</code>)
+                        </>
+                      ) : null}{' '}
+                      — {secretsResponse.secrets.length} secret
+                      {secretsResponse.secrets.length === 1 ? '' : 's'} found
+                    </div>
+                    <div className="idp-table-wrap">
+                      <HTMLTable compact striped>
+                        <thead>
+                          <tr>
+                            <th>Secret Name</th>
+                            <th>Path</th>
+                            <th style={{ textAlign: 'right' }}>Vault UI</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {secretsResponse.secrets.map(secret => (
+                            <tr key={`${secret.path}/${secret.name}`}>
+                              <td>
+                                <strong>{secret.name}</strong>
+                              </td>
+                              <td>
+                                <code className="idp-mono">{secret.path}</code>
+                              </td>
+                              <td style={{ textAlign: 'right' }}>
+                                <div
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                  }}
                                 >
-                                  View in Portal
-                                </Button>
-                                <Button
-                                  size="small"
-                                  onClick={() =>
-                                    openInEmbeddedUi(secret.editUrl)
-                                  }
-                                >
-                                  Edit in Portal
-                                </Button>
-                                <Tooltip title="Open in external Vault tab">
-                                  <Link
+                                  <Button
+                                    size="small"
+                                    intent="primary"
+                                    variant="outlined"
+                                    onClick={() =>
+                                      openInEmbeddedUi(secret.showUrl)
+                                    }
+                                  >
+                                    View in Portal
+                                  </Button>
+                                  <Button
+                                    size="small"
+                                    variant="outlined"
+                                    onClick={() =>
+                                      openInEmbeddedUi(secret.editUrl)
+                                    }
+                                  >
+                                    Edit in Portal
+                                  </Button>
+                                  <AnchorButton
+                                    size="small"
+                                    variant="minimal"
+                                    icon="share"
                                     href={secret.showUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                    }}
                                     aria-label={`Open ${secret.name} in new tab`}
-                                  >
-                                    <LaunchIcon fontSize="small" />
-                                  </Link>
-                                </Tooltip>
-                              </Box>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                        {secretsResponse.secrets.length === 0 && (
-                          <TableRow>
-                            <TableCell colSpan={3} align="center">
-                              <Typography
-                                variant="body2"
-                                color="textSecondary"
-                                style={{ padding: 12 }}
+                                  />
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                          {secretsResponse.secrets.length === 0 && (
+                            <tr>
+                              <td
+                                colSpan={3}
+                                style={{
+                                  textAlign: 'center',
+                                  padding: 14,
+                                  color: 'var(--idp-fg-muted)',
+                                }}
                               >
                                 No secrets found at this path.
-                              </Typography>
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
-                </Box>
-              )}
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </HTMLTable>
+                    </div>
+                  </div>
+                )}
 
-              {!activePath && !secretsLoading && (
-                <Typography variant="body2" color="textSecondary">
-                  Enter a secret path above or click{' '}
-                  <strong>Inspect Secrets</strong> on any catalog entity below.
-                </Typography>
-              )}
-            </Paper>
+                {!activePath && !secretsLoading && (
+                  <div style={{ color: 'var(--idp-fg-secondary)' }}>
+                    Enter a secret path above or click{' '}
+                    <strong>Inspect Secrets</strong> on any catalog entity
+                    below.
+                  </div>
+                )}
+              </SectionCard>
+            </Section>
+          </div>
 
-            {/* Section 2: Vault-Annotated Catalog Entities */}
-            <Paper variant="outlined" style={{ padding: 16 }}>
-              <Box
-                display="flex"
-                flexWrap="wrap"
-                alignItems="center"
-                justifyContent="space-between"
-                style={{ gap: 12 }}
-                mb={2}
-              >
-                <Box>
-                  <Typography variant="h6">
-                    Vault-Annotated Catalog Entities
-                  </Typography>
-                  <Typography variant="caption" color="textSecondary">
-                    Entities annotated with{' '}
-                    <code>{VAULT_SECRET_PATH_ANNOTATION}</code>
-                  </Typography>
-                </Box>
-                <Box display="flex" alignItems="center" style={{ gap: 12 }}>
-                  <TextField
-                    size="small"
-                    variant="outlined"
-                    label="Filter entities"
-                    placeholder="Name, owner, secret path..."
-                    value={entitySearch}
-                    onChange={e => setEntitySearch(e.target.value)}
-                  />
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    startIcon={<RefreshIcon />}
-                    onClick={loadEntities}
-                    disabled={entitiesLoading}
-                  >
-                    Refresh
-                  </Button>
-                </Box>
-              </Box>
-
-              {entitiesLoading && <Progress />}
-
-              {entitiesError && (
-                <Paper
+          <Section
+            compact
+            title="Vault-Annotated Catalog Entities"
+            subtitle={`Entities annotated with ${VAULT_SECRET_PATH_ANNOTATION}`}
+            rightElement={
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <InputGroup
+                  size="small"
+                  leftIcon="filter"
+                  placeholder="Name, owner, secret path..."
+                  value={entitySearch}
+                  onChange={e => setEntitySearch(e.target.value)}
+                />
+                <Button
+                  size="small"
                   variant="outlined"
-                  style={{ padding: 12, marginBottom: 12 }}
+                  icon="refresh"
+                  disabled={entitiesLoading}
+                  onClick={loadEntities}
                 >
-                  <Typography color="error" variant="body2">
-                    {entitiesError}
-                  </Typography>
-                </Paper>
-              )}
-
-              <TableContainer style={{ overflowX: 'auto' }}>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        Entity
-                      </TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        Kind
-                      </TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        Owner
-                      </TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        Secret Path
-                      </TableCell>
-                      <TableCell style={{ whiteSpace: 'nowrap' }}>
-                        Engine
-                      </TableCell>
-                      <TableCell
-                        align="right"
-                        style={{ whiteSpace: 'nowrap' }}
-                      >
-                        Actions
-                      </TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {filteredEntities.map(entity => {
-                      const entityUrl = `/catalog/${encodeURIComponent(
-                        entity.namespace,
-                      )}/${encodeURIComponent(
-                        entity.kind.toLowerCase(),
-                      )}/${encodeURIComponent(entity.name)}`;
-                      return (
-                        <TableRow key={entity.key}>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            <Link component={RouterLink} to={entityUrl}>
-                              <strong>{entity.title ?? entity.name}</strong>
-                            </Link>
-                          </TableCell>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            <Chip
+                  Refresh
+                </Button>
+              </div>
+            }
+          >
+            {entitiesLoading && <ProgressBar intent="primary" />}
+            {entitiesError && (
+              <Callout intent="danger">{entitiesError}</Callout>
+            )}
+            <div className="idp-table-wrap" style={{ border: 0 }}>
+              <HTMLTable compact interactive striped>
+                <thead>
+                  <tr>
+                    <th>Entity</th>
+                    <th>Kind</th>
+                    <th>Owner</th>
+                    <th>Secret Path</th>
+                    <th>Engine</th>
+                    <th style={{ textAlign: 'right' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredEntities.map(entity => {
+                    const entityUrl = `/catalog/${encodeURIComponent(
+                      entity.namespace,
+                    )}/${encodeURIComponent(
+                      entity.kind.toLowerCase(),
+                    )}/${encodeURIComponent(entity.name)}`;
+                    return (
+                      <tr key={entity.key}>
+                        <td>
+                          <RouterLink to={entityUrl} className="idp-link">
+                            {entity.title ?? entity.name}
+                          </RouterLink>
+                        </td>
+                        <td>
+                          <Tag minimal>{entity.kind}</Tag>
+                        </td>
+                        <td>{entity.owner ?? '—'}</td>
+                        <td>
+                          <code className="idp-mono">{entity.secretPath}</code>
+                        </td>
+                        <td>
+                          {entity.secretEngine ? (
+                            <code className="idp-mono">
+                              {entity.secretEngine}
+                            </code>
+                          ) : (
+                            'default'
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                            }}
+                          >
+                            <Button
+                              size="small"
+                              intent="primary"
+                              onClick={() =>
+                                openInEmbeddedUi(
+                                  buildVaultUiListUrl(
+                                    vaultBaseUrl,
+                                    entity.secretPath,
+                                    entity.secretEngine,
+                                  ),
+                                  entity.key,
+                                )
+                              }
+                            >
+                              Open in Vault UI
+                            </Button>
+                            <Button
                               size="small"
                               variant="outlined"
-                              label={entity.kind}
-                            />
-                          </TableCell>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            {entity.owner ?? '—'}
-                          </TableCell>
-                          <TableCell>
-                            <code>{entity.secretPath}</code>
-                          </TableCell>
-                          <TableCell style={{ whiteSpace: 'nowrap' }}>
-                            {entity.secretEngine ? (
-                              <code>{entity.secretEngine}</code>
-                            ) : (
-                              'default'
-                            )}
-                          </TableCell>
-                          <TableCell
-                            align="right"
-                            style={{ whiteSpace: 'nowrap' }}
-                          >
-                            <Box
-                              display="inline-flex"
-                              alignItems="center"
-                              style={{ gap: 8 }}
+                              onClick={() => handleInspectEntity(entity)}
                             >
-                              <Button
-                                size="small"
-                                variant="contained"
-                                color="primary"
-                                onClick={() =>
-                                  openInEmbeddedUi(
-                                    buildVaultUiListUrl(
-                                      vaultBaseUrl,
-                                      entity.secretPath,
-                                      entity.secretEngine,
-                                    ),
-                                    entity.key,
-                                  )
-                                }
-                              >
-                                Open in Vault UI
-                              </Button>
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                color="primary"
-                                onClick={() => handleInspectEntity(entity)}
-                              >
-                                Inspect Secrets
-                              </Button>
-                              <Button
-                                size="small"
-                                component={RouterLink}
-                                to={`${entityUrl}/vault`}
-                              >
-                                Entity Tab
-                              </Button>
-                            </Box>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                    {!entitiesLoading && filteredEntities.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={6} align="center">
-                          <Typography
-                            variant="body2"
-                            color="textSecondary"
-                            style={{ padding: 16 }}
-                          >
-                            No catalog entities found with the{' '}
-                            <code>{VAULT_SECRET_PATH_ANNOTATION}</code>{' '}
-                            annotation.
-                          </Typography>
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            </Paper>
-          </Box>
-        )}
-      </Content>
-    </Page>
+                              Inspect Secrets
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="minimal"
+                              onClick={() => navigate(`${entityUrl}/vault`)}
+                            >
+                              Entity Tab
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {!entitiesLoading && filteredEntities.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        style={{
+                          textAlign: 'center',
+                          padding: 16,
+                          color: 'var(--idp-fg-muted)',
+                        }}
+                      >
+                        No Vault-annotated catalog entities found.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </HTMLTable>
+            </div>
+          </Section>
+        </div>
+      )}
+    </div>
   );
 };

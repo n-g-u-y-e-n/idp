@@ -1,23 +1,21 @@
-import ExtensionIcon from '@material-ui/icons/Extension';
+import { Icon } from '@blueprintjs/core';
 import { createFrontendModule } from '@backstage/frontend-plugin-api';
 import apiDocsPlugin from '@backstage/plugin-api-docs/alpha';
 
-const openChoreoApiExplorerPage = apiDocsPlugin
+const blueprintApiExplorerPage = apiDocsPlugin
   .getExtension('page:api-docs')
   .override({
     params: {
       path: '/api-docs',
       title: 'APIs',
-      icon: <ExtensionIcon fontSize="inherit" />,
+      icon: <Icon icon="code" />,
       routeRef: apiDocsPlugin.routes.root,
       loader: () =>
-        import('./OpenChoreoApiHubPage').then(m => (
-          <m.OpenChoreoApiHubPage />
-        )),
+        import('./BlueprintApiHubPage').then(m => <m.BlueprintApiHubPage />),
     },
   });
 
-export const openChoreoApiDocsModule = createFrontendModule({
+export const blueprintApiDocsModule = createFrontendModule({
   pluginId: 'api-docs',
-  extensions: [openChoreoApiExplorerPage],
+  extensions: [blueprintApiExplorerPage],
 });
