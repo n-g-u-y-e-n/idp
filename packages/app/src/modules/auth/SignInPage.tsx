@@ -6,10 +6,10 @@ import {
   Divider,
   FormGroup,
   InputGroup,
+  Pre,
   ProgressBar,
   Tab,
   Tabs,
-  Tag,
 } from '@blueprintjs/core';
 import { UserIdentity } from '@backstage/core-components';
 import {
@@ -21,6 +21,11 @@ import {
   useApi,
 } from '@backstage/frontend-plugin-api';
 import { SignInPageProps } from '@backstage/plugin-app-react';
+import {
+  formatUnknownErrorLog,
+  LOADING_DEADLINE_MS,
+  withLoadingDeadline,
+} from '@internal/shared-types';
 import LogoFull from '../nav/LogoFull';
 
 interface PortalAuthPayload {
@@ -87,6 +92,7 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
   const [checkingSession, setCheckingSession] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorLog, setErrorLog] = useState<string | null>(null);
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -94,14 +100,34 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
 
   useEffect(() => {
     let cancelled = false;
+    const startedAt = Date.now();
+    const controller = new AbortController();
+
     async function restoreSession() {
       try {
-        const authBaseUrl = await discoveryApi.getBaseUrl('auth');
-        const res = await fetch(`${authBaseUrl}/superadmin/refresh`, {
-          method: 'GET',
-          credentials: 'include',
-          headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        });
+        const authBaseUrl = await withLoadingDeadline(
+          discoveryApi.getBaseUrl('auth'),
+          {
+            label: 'Sign-In · Discover Auth Backend',
+            deadlineMs: LOADING_DEADLINE_MS,
+            onTimeout: () => controller.abort(),
+          },
+        );
+        const res = await withLoadingDeadline(
+          fetch(`${authBaseUrl}/superadmin/refresh`, {
+            method: 'GET',
+            credentials: 'include',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            signal: controller.signal,
+          }),
+          {
+            label: 'Sign-In · Restore Superadmin Session',
+            url: `${authBaseUrl}/superadmin/refresh`,
+            method: 'GET',
+            deadlineMs: LOADING_DEADLINE_MS,
+            onTimeout: () => controller.abort(),
+          },
+        );
         if (!cancelled && res.ok) {
           const payload = (await res.json()) as PortalAuthPayload;
           onSignInSuccess(
@@ -109,14 +135,32 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
           );
           return;
         }
-      } catch {
+      } catch (err) {
+        if (!cancelled && err instanceof Error && err.name === 'LoadingDeadlineError') {
+          setError(err.message);
+          setErrorLog(
+            formatUnknownErrorLog(err, {
+              label: 'Sign-In · Restore Session',
+              elapsedMs: Date.now() - startedAt,
+              deadlineMs: LOADING_DEADLINE_MS,
+            }),
+          );
+          setCheckingSession(false);
+          return;
+        }
         // Ignore if no superadmin session cookie exists
       }
 
       try {
-        const identityResponse = await microsoftAuthApi.getBackstageIdentity({
-          optional: true,
-        });
+        const identityResponse = await withLoadingDeadline(
+          microsoftAuthApi.getBackstageIdentity({
+            optional: true,
+          }),
+          {
+            label: 'Sign-In · Restore Entra ID Session',
+            deadlineMs: LOADING_DEADLINE_MS,
+          },
+        );
         if (!cancelled && identityResponse) {
           onSignInSuccess(
             UserIdentity.create({
@@ -126,7 +170,17 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
           );
           return;
         }
-      } catch {
+      } catch (err) {
+        if (!cancelled && err instanceof Error && err.name === 'LoadingDeadlineError') {
+          setError(err.message);
+          setErrorLog(
+            formatUnknownErrorLog(err, {
+              label: 'Sign-In · Restore Entra ID Session',
+              elapsedMs: Date.now() - startedAt,
+              deadlineMs: LOADING_DEADLINE_MS,
+            }),
+          );
+        }
         // Entra SSO not configured or no active session
       }
 
@@ -138,6 +192,7 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
     restoreSession();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [discoveryApi, microsoftAuthApi, onSignInSuccess]);
 
@@ -260,8 +315,10 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
           width: '100%',
           maxWidth: 400,
           padding: 22,
+          background: 'var(--idp-bg-surface)',
+          color: 'var(--idp-fg-primary)',
           border: '1px solid var(--idp-border)',
-          boxShadow: '0 2px 8px rgba(17, 20, 24, 0.08)',
+          boxShadow: '0 2px 12px rgba(0, 0, 0, 0.16)',
         }}
       >
         <div
@@ -273,9 +330,6 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
           }}
         >
           <LogoFull />
-          <Tag minimal intent="primary">
-            SSO + JIT
-          </Tag>
         </div>
         <Divider style={{ margin: '0 0 14px' }} />
 
@@ -299,7 +353,21 @@ export const SignInPage = ({ onSignInSuccess }: SignInPageProps) => {
               role="alert"
               style={{ marginBottom: 14, fontSize: 12.5 }}
             >
-              {error}
+              <div>{error}</div>
+              {errorLog && (
+                <Pre
+                  style={{
+                    margin: '8px 0 0',
+                    maxHeight: 160,
+                    overflow: 'auto',
+                    fontSize: 11,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {errorLog}
+                </Pre>
+              )}
             </Callout>
           )}
 

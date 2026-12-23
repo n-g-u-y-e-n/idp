@@ -1,12 +1,39 @@
-import { Icon } from '@blueprintjs/core';
+import { ReactNode, useEffect } from 'react';
+import { BlueprintProvider, Classes, Icon } from '@blueprintjs/core';
 import { createFrontendModule } from '@backstage/frontend-plugin-api';
 import {
   AppRootWrapperBlueprint,
   ThemeBlueprint,
 } from '@backstage/plugin-app-react';
 import { UnifiedThemeProvider } from '@backstage/theme';
-import { BlueprintRootWrapper } from './BlueprintRootWrapper';
+import {
+  BlueprintRootWrapper,
+  syncBlueprintThemeMode,
+} from './BlueprintRootWrapper';
 import { blueprintDarkTheme, blueprintLightTheme } from './blueprintTheme';
+
+const BlueprintThemeSurface = ({
+  isDark,
+  children,
+}: {
+  isDark: boolean;
+  children: ReactNode;
+}) => {
+  useEffect(() => {
+    syncBlueprintThemeMode(isDark);
+  }, [isDark]);
+
+  return (
+    <BlueprintProvider portalClassName={isDark ? Classes.DARK : undefined}>
+      <div
+        className={isDark ? Classes.DARK : undefined}
+        style={{ height: '100%', width: '100%' }}
+      >
+        {children}
+      </div>
+    </BlueprintProvider>
+  );
+};
 
 export const blueprintLightThemeExtension = ThemeBlueprint.make({
   name: 'blueprint-light',
@@ -21,7 +48,9 @@ export const blueprintLightThemeExtension = ThemeBlueprint.make({
           theme={blueprintLightTheme}
           themeName="blueprint-light"
         >
-          {children}
+          <BlueprintThemeSurface isDark={false}>
+            {children}
+          </BlueprintThemeSurface>
         </UnifiedThemeProvider>
       ),
     },
@@ -41,7 +70,7 @@ export const blueprintDarkThemeExtension = ThemeBlueprint.make({
           theme={blueprintDarkTheme}
           themeName="blueprint-dark"
         >
-          {children}
+          <BlueprintThemeSurface isDark>{children}</BlueprintThemeSurface>
         </UnifiedThemeProvider>
       ),
     },

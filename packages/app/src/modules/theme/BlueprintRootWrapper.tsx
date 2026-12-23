@@ -15,12 +15,19 @@ import {
 
 FocusStyleManager.onlyShowFocusOnTabs();
 
-function resolveIsDark(
+export function getSystemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+export function resolveIsDark(
   themeId: string | undefined,
   themes: Array<{ id: string; variant: 'light' | 'dark' }>,
 ): boolean {
   if (!themeId) {
-    return false;
+    return getSystemPrefersDark();
   }
   const match = themes.find(t => t.id === themeId);
   if (match) {
@@ -29,13 +36,21 @@ function resolveIsDark(
   return themeId.toLowerCase().includes('dark');
 }
 
-export const BlueprintRootWrapper = ({ children }: { children: ReactNode }) => {
+export function syncBlueprintThemeMode(isDark: boolean): void {
+  if (typeof document === 'undefined') return;
+  const mode = isDark ? 'dark' : 'light';
+  document.documentElement.classList.toggle(Classes.DARK, isDark);
+  document.body.classList.toggle(Classes.DARK, isDark);
+  document.documentElement.setAttribute('data-theme-mode', mode);
+  document.body.setAttribute('data-theme-mode', mode);
+}
+
+export function useIsDarkTheme(): boolean {
   const apiHolder = useApiHolder();
   const appThemeApi = apiHolder.get(appThemeApiRef);
-  const alertApi = apiHolder.get(alertApiRef);
 
   const [isDark, setIsDark] = useState<boolean>(() => {
-    if (!appThemeApi) return false;
+    if (!appThemeApi) return getSystemPrefersDark();
     return resolveIsDark(
       appThemeApi.getActiveThemeId(),
       appThemeApi.getInstalledThemes(),
@@ -43,21 +58,44 @@ export const BlueprintRootWrapper = ({ children }: { children: ReactNode }) => {
   });
 
   useEffect(() => {
-    if (!appThemeApi) return undefined;
-    const themes = appThemeApi.getInstalledThemes();
-    const sub = appThemeApi.activeThemeId$().subscribe(activeId => {
+    const themes = appThemeApi?.getInstalledThemes() ?? [];
+    const recompute = (activeId?: string) => {
       setIsDark(resolveIsDark(activeId, themes));
+    };
+
+    recompute(appThemeApi?.getActiveThemeId());
+
+    const sub = appThemeApi?.activeThemeId$().subscribe(activeId => {
+      recompute(activeId);
     });
-    return () => sub.unsubscribe();
+
+    const mql =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: dark)')
+        : undefined;
+    const onSystemThemeChange = () => {
+      if (!appThemeApi?.getActiveThemeId()) {
+        recompute(undefined);
+      }
+    };
+    mql?.addEventListener?.('change', onSystemThemeChange);
+
+    return () => {
+      sub?.unsubscribe();
+      mql?.removeEventListener?.('change', onSystemThemeChange);
+    };
   }, [appThemeApi]);
 
+  return isDark;
+}
+
+export const BlueprintRootWrapper = ({ children }: { children: ReactNode }) => {
+  const apiHolder = useApiHolder();
+  const alertApi = apiHolder.get(alertApiRef);
+  const isDark = useIsDarkTheme();
+
   useEffect(() => {
-    if (typeof document === 'undefined') return;
-    document.body.classList.toggle(Classes.DARK, isDark);
-    document.documentElement.setAttribute(
-      'data-theme-mode',
-      isDark ? 'dark' : 'light',
-    );
+    syncBlueprintThemeMode(isDark);
   }, [isDark]);
 
   useEffect(() => {

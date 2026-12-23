@@ -6,6 +6,7 @@ import {
   Card,
   HTMLTable,
   Intent,
+  Pre,
   ProgressBar,
   Section,
   SectionCard,
@@ -14,6 +15,11 @@ import {
   Tooltip,
 } from '@blueprintjs/core';
 import { useApi } from '@backstage/frontend-plugin-api';
+import {
+  formatUnknownErrorLog,
+  LOADING_DEADLINE_MS,
+  withLoadingDeadline,
+} from '@internal/shared-types';
 import {
   JiraWorklogStatsResponse,
   userConnectionsApiRef,
@@ -43,6 +49,13 @@ function resolveStatusIntent(status: string): Intent {
   return Intent.DANGER;
 }
 
+function resolveStatusLabel(status: string): string {
+  if (status === 'CONNECTED') return 'Connected';
+  if (status === 'NOT_CONFIGURED') return 'Not configured';
+  if (status === 'UNAVAILABLE') return 'Unavailable';
+  return status;
+}
+
 function resolveIssueIntent(category: string): Intent {
   if (category === 'Done') return Intent.SUCCESS;
   if (category === 'In Progress') return Intent.PRIMARY;
@@ -57,25 +70,53 @@ export const JiraWorklogWidget = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [stats, setStats] = useState<JiraWorklogStatsResponse | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
+  const [requestErrorLog, setRequestErrorLog] = useState<string | null>(null);
 
   const loadStats = useCallback(
-    async (windowDays: number) => {
+    async (windowDays: number, isCancelled?: () => boolean) => {
+      const startedAt = Date.now();
       setLoading(true);
       setRequestError(null);
+      setRequestErrorLog(null);
       try {
-        const result = await connectionsApi.getJiraWorklogStats(windowDays);
-        setStats(result);
+        const result = await withLoadingDeadline(
+          connectionsApi.getJiraWorklogStats(windowDays),
+          {
+            label: `Home · Jira Worklog Stats (${windowDays}d)`,
+            deadlineMs: LOADING_DEADLINE_MS,
+            details: { windowDays },
+          },
+        );
+        if (!isCancelled?.()) {
+          setStats(result);
+        }
       } catch (err) {
-        setRequestError(err instanceof Error ? err.message : String(err));
+        if (!isCancelled?.()) {
+          setRequestError(err instanceof Error ? err.message : String(err));
+          setRequestErrorLog(
+            formatUnknownErrorLog(err, {
+              label: `Home · Jira Worklog Stats (${windowDays}d)`,
+              elapsedMs: Date.now() - startedAt,
+              deadlineMs: LOADING_DEADLINE_MS,
+              details: { windowDays },
+            }),
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!isCancelled?.()) {
+          setLoading(false);
+        }
       }
     },
     [connectionsApi],
   );
 
   useEffect(() => {
-    loadStats(days);
+    let cancelled = false;
+    loadStats(days, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [days, loadStats]);
 
   const isConnected = Boolean(
@@ -149,6 +190,8 @@ export const JiraWorklogWidget = () => {
       ? 'CONNECTED'
       : stats?.status ?? 'NOT_CONFIGURED';
 
+  const statusLabel = resolveStatusLabel(statusText);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div
@@ -161,14 +204,18 @@ export const JiraWorklogWidget = () => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <strong style={{ fontSize: 13, color: 'var(--idp-fg-primary)' }}>
+            Jira Worklogs
+          </strong>
           <Tag minimal intent={resolveStatusIntent(statusText)}>
-            JIRA: {statusText}
+            {statusLabel}
           </Tag>
-          <span className="idp-page-subtitle">
-            {stats?.accountName
-              ? `${stats.accountName}${stats.baseUrl ? ` · ${stats.baseUrl}` : ''}`
-              : 'Personal Jira worklog hours, daily activity, and assigned issues'}
-          </span>
+          {stats?.accountName && (
+            <span className="idp-page-subtitle">
+              {stats.accountName}
+              {stats.baseUrl ? ` · ${stats.baseUrl}` : ''}
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -208,8 +255,37 @@ export const JiraWorklogWidget = () => {
       {loading && <ProgressBar intent="primary" />}
 
       {requestError && (
-        <Callout intent="danger" icon="error">
-          Failed to load Jira stats: {requestError}
+        <Callout
+          intent="danger"
+          icon="error"
+          title={`Failed to load Jira stats: ${requestError}`}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {requestErrorLog && (
+              <Pre
+                style={{
+                  margin: 0,
+                  maxHeight: 200,
+                  overflow: 'auto',
+                  fontSize: 11.5,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {requestErrorLog}
+              </Pre>
+            )}
+            <div>
+              <Button
+                size="small"
+                variant="outlined"
+                icon="refresh"
+                onClick={() => loadStats(days)}
+              >
+                Retry
+              </Button>
+            </div>
+          </div>
         </Callout>
       )}
 
@@ -323,13 +399,15 @@ export const JiraWorklogWidget = () => {
               }}
             >
               {dailyHours.map(point => {
-                const pct =
+                const barHeightPx =
                   isConnected && point.hours > 0
                     ? Math.max(8, Math.round((point.hours / maxDailyHours) * 100))
-                    : 0;
+                    : 4;
+                const hasHours = isConnected && point.hours > 0;
                 return (
                   <Tooltip
                     key={point.date}
+                    fill
                     content={
                       isConnected
                         ? `${point.date}: ${point.hours}h (${point.entries} log${point.entries === 1 ? '' : 's'})`
@@ -342,27 +420,30 @@ export const JiraWorklogWidget = () => {
                         flexDirection: 'column',
                         alignItems: 'center',
                         justifyContent: 'flex-end',
-                        flex: 1,
-                        height: '100%',
+                        width: '100%',
+                        height: 120,
                       }}
                     >
-                      {isConnected &&
-                        point.hours > 0 &&
-                        dailyHours.length <= 14 && (
-                          <span style={{ fontSize: 10, marginBottom: 3 }}>
-                            {point.hours}h
-                          </span>
-                        )}
+                      {hasHours && dailyHours.length <= 14 && (
+                        <span
+                          style={{
+                            fontSize: 10,
+                            marginBottom: 3,
+                            color: 'var(--idp-fg-secondary)',
+                          }}
+                        >
+                          {point.hours}h
+                        </span>
+                      )}
                       <div
                         style={{
                           width: '100%',
                           maxWidth: 28,
-                          height: pct > 0 ? `${pct}%` : 4,
+                          height: barHeightPx,
                           borderRadius: '2px 2px 0 0',
-                          background:
-                            pct > 0
-                              ? 'var(--idp-accent)'
-                              : 'var(--idp-bg-subtle)',
+                          background: hasHours
+                            ? 'var(--idp-accent)'
+                            : 'var(--idp-bg-subtle)',
                         }}
                       />
                     </div>

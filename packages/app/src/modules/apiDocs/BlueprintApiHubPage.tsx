@@ -25,6 +25,11 @@ import {
 } from '@backstage/catalog-model';
 import { useApi } from '@backstage/frontend-plugin-api';
 import {
+  formatUnknownErrorLog,
+  LOADING_DEADLINE_MS,
+  withLoadingDeadline,
+} from '@internal/shared-types';
+import {
   catalogApiRef,
   useStarredEntities,
 } from '@backstage/plugin-catalog-react';
@@ -61,6 +66,7 @@ export const BlueprintApiHubPage = () => {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorLog, setErrorLog] = useState<string | null>(null);
   const [apis, setApis] = useState<Entity[]>([]);
   const [systemDomainMap, setSystemDomainMap] = useState<Map<string, string>>(
     new Map(),
@@ -77,13 +83,21 @@ export const BlueprintApiHubPage = () => {
   const [previewApi, setPreviewApi] = useState<Entity | null>(null);
 
   const loadApis = useCallback(async () => {
+    const startedAt = Date.now();
     setLoading(true);
     setError(null);
+    setErrorLog(null);
     try {
-      const [apiRes, sysRes] = await Promise.all([
-        catalogApi.getEntities({ filter: { kind: 'API' } }),
-        catalogApi.getEntities({ filter: { kind: 'System' } }),
-      ]);
+      const [apiRes, sysRes] = await withLoadingDeadline(
+        Promise.all([
+          catalogApi.getEntities({ filter: { kind: 'API' } }),
+          catalogApi.getEntities({ filter: { kind: 'System' } }),
+        ]),
+        {
+          label: 'API Hub · Load APIs & Systems',
+          deadlineMs: LOADING_DEADLINE_MS,
+        },
+      );
       const sysMap = new Map<string, string>();
       for (const sys of sysRes.items) {
         const dom = stripRefPrefix(
@@ -101,6 +115,13 @@ export const BlueprintApiHubPage = () => {
       setApis(apiRes.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'API Hub · Load APIs & Systems',
+          elapsedMs: Date.now() - startedAt,
+          deadlineMs: LOADING_DEADLINE_MS,
+        }),
+      );
     } finally {
       setLoading(false);
     }
@@ -353,8 +374,38 @@ export const BlueprintApiHubPage = () => {
       {loading && <ProgressBar intent="primary" />}
 
       {error && (
-        <Callout intent="danger" style={{ marginBottom: 12 }}>
-          {error}
+        <Callout
+          intent="danger"
+          icon="error"
+          title={error}
+          style={{ marginBottom: 12 }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {errorLog && (
+              <Pre
+                style={{
+                  margin: 0,
+                  maxHeight: 200,
+                  overflow: 'auto',
+                  fontSize: 11.5,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {errorLog}
+              </Pre>
+            )}
+            <div>
+              <Button
+                size="small"
+                variant="outlined"
+                icon="refresh"
+                onClick={() => loadApis()}
+              >
+                Retry
+              </Button>
+            </div>
+          </div>
         </Callout>
       )}
 

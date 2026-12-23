@@ -19,12 +19,17 @@
   --bui-bg-app: #f6f7f9;
   --bui-bg-surface-1: #ffffff;
   --bui-bg-surface-2: #edeff2;
-  --bui-bg-neutral-1: #edeff2;
+  --bui-bg-neutral-1: #ffffff;
+  --bui-bg-neutral-2: #edeff2;
+  --bui-bg-neutral-3: #dce0e5;
   --bui-bg-neutral-1-hover: rgba(45, 114, 210, 0.1);
   --bui-fg-primary: #1c2127;
   --bui-fg-secondary: #5f6b7c;
   --bui-fg-muted: #738091;
+  --bui-fg-solid-on-bg: #ffffff;
   --bui-border: #dce0e5;
+  --bui-border-1: #dce0e5;
+  --bui-border-2: #c5cbd3;
   --bui-accent: #2d72d2;
   --bui-accent-soft: rgba(45, 114, 210, 0.12);
   --bui-radius-md: 3px;
@@ -50,12 +55,17 @@
   --bui-bg-app: #1c2127;
   --bui-bg-surface-1: #252a31;
   --bui-bg-surface-2: #2f343c;
-  --bui-bg-neutral-1: #2f343c;
+  --bui-bg-neutral-1: #252a31;
+  --bui-bg-neutral-2: #2f343c;
+  --bui-bg-neutral-3: #383e47;
   --bui-bg-neutral-1-hover: rgba(76, 144, 240, 0.18);
   --bui-fg-primary: #f6f7f9;
   --bui-fg-secondary: #abb3bf;
   --bui-fg-muted: #8f99a8;
+  --bui-fg-solid-on-bg: #101821;
   --bui-border: #383e47;
+  --bui-border-1: #383e47;
+  --bui-border-2: #404854;
   --bui-accent: #4c90f0;
   --bui-accent-soft: rgba(76, 144, 240, 0.2);
   --bui-radius-md: 3px;
@@ -200,19 +210,58 @@ body,
 }
 
 .idp-topbar.bp6-navbar {
-  height: 42px;
-  min-height: 42px;
+  height: 44px;
+  min-height: 44px;
   padding: 0 14px;
   box-shadow: none;
   border-bottom: 1px solid var(--idp-border);
   background: var(--idp-bg-surface);
+  color: var(--idp-fg-primary);
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
 .idp-topbar .bp6-navbar-group {
-  height: 42px;
+  height: 44px;
+  gap: 8px;
+}
+
+.idp-topbar-search {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 28px;
+  min-width: 200px;
+  padding: 0 8px 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--idp-border);
+  background: var(--idp-bg-canvas);
+  color: var(--idp-fg-secondary);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.idp-topbar-search:hover {
+  border-color: var(--idp-border-strong);
+  background: var(--idp-bg-subtle);
+  color: var(--idp-fg-primary);
+}
+
+.idp-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--idp-border-strong);
+  background: var(--idp-bg-surface);
+  color: var(--idp-fg-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  line-height: 1.4;
 }
 
 .idp-canvas {
@@ -221,6 +270,47 @@ body,
   overflow-y: auto;
   overflow-x: hidden;
   background: var(--idp-bg-canvas);
+}
+
+.idp-subpage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 18px;
+  min-height: 36px;
+  background: var(--idp-bg-surface);
+  border-bottom: 1px solid var(--idp-border);
+  flex-shrink: 0;
+}
+
+.idp-subpage-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+}
+
+.idp-subpage-tab {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 10px 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--idp-fg-secondary) !important;
+  text-decoration: none !important;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+
+.idp-subpage-tab:hover {
+  color: var(--idp-fg-primary) !important;
+}
+
+.idp-subpage-tab--active {
+  color: var(--idp-accent-fg) !important;
+  font-weight: 600;
+  border-bottom-color: var(--idp-accent);
 }
 
 /* Dense Workspace Page & Toolbar Primitives */
@@ -337,6 +427,63 @@ body,
 .idp-table-wrap table.bp6-html-table tbody td {
   vertical-align: middle;
   font-size: 12.5px;
+  color: var(--idp-fg-primary);
+}
+
+/* Dark-mode surface & contrast guarantees for Blueprint v6 surfaces */
+.bp6-dark .bp6-card,
+[data-theme-mode='dark'] .bp6-card {
+  background-color: var(--idp-bg-surface);
+  color: var(--idp-fg-primary);
+}
+
+.bp6-dark .bp6-section,
+[data-theme-mode='dark'] .bp6-section {
+  background-color: var(--idp-bg-surface);
+  color: var(--idp-fg-primary);
+  border-color: var(--idp-border);
+}
+
+.bp6-dark .bp6-section-header,
+[data-theme-mode='dark'] .bp6-section-header {
+  background-color: var(--idp-bg-surface);
+  color: var(--idp-fg-primary);
+}
+
+.bp6-dark .bp6-section-card,
+[data-theme-mode='dark'] .bp6-section-card {
+  background-color: var(--idp-bg-surface);
+  color: var(--idp-fg-primary);
+}
+
+.bp6-dark .bp6-form-group label.bp6-label,
+[data-theme-mode='dark'] .bp6-form-group label.bp6-label {
+  color: var(--idp-fg-primary);
+}
+
+.bp6-dark .bp6-tab,
+[data-theme-mode='dark'] .bp6-tab {
+  color: var(--idp-fg-secondary);
+}
+
+.bp6-dark .bp6-tab[aria-selected='true'],
+[data-theme-mode='dark'] .bp6-tab[aria-selected='true'] {
+  color: var(--idp-accent-fg);
+}
+
+/* Prevent unlayered BlueprintJS `.bp6-dark a` color from overriding layered @backstage/ui ButtonLink styles */
+.bp6-dark a.bui-ButtonLink[data-variant='primary'],
+.bp6-dark a.bui-ButtonLink[data-variant='primary']:hover,
+[data-theme-mode='dark'] a.bui-ButtonLink[data-variant='primary'],
+[data-theme-mode='dark'] a.bui-ButtonLink[data-variant='primary']:hover {
+  color: var(--bui-fg-solid, #101821);
+}
+
+.bp6-dark a.bui-ButtonLink[data-variant='secondary'],
+.bp6-dark a.bui-ButtonLink[data-variant='tertiary'],
+[data-theme-mode='dark'] a.bui-ButtonLink[data-variant='secondary'],
+[data-theme-mode='dark'] a.bui-ButtonLink[data-variant='tertiary'] {
+  color: var(--bui-fg-primary, #f6f7f9);
 }
 
 .idp-table-row--selected td {

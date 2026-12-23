@@ -6722,6 +6722,7 @@ __metadata:
     "@backstage/frontend-plugin-api": "npm:^1.1.0"
     "@blueprintjs/core": "npm:^6.0.0"
     "@blueprintjs/icons": "npm:^6.0.0"
+    "@internal/shared-types": "npm:0.1.0"
     "@material-ui/core": "npm:^4.12.2"
     "@material-ui/icons": "npm:^4.9.1"
   peerDependencies:
@@ -15116,6 +15117,7 @@ __metadata:
     "@internal/plugin-squad-hub": "npm:0.1.0"
     "@internal/plugin-uat-k8s-ops": "npm:0.1.0"
     "@internal/plugin-user-connections": "npm:0.1.0"
+    "@internal/shared-types": "npm:0.1.0"
     "@material-ui/core": "npm:^4.12.2"
     "@material-ui/icons": "npm:^4.9.1"
     "@playwright/test": "npm:^1.32.3"

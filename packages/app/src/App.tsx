@@ -16,13 +16,16 @@ import { homeModule } from './modules/home';
 import { argocdModule } from './modules/argocd';
 import { vaultModule } from './modules/vault';
 import { grafanaModule } from './modules/grafana';
+import { jiraModule } from './modules/jira';
 import { themeModule } from './modules/theme';
+import { diagnosticsModule } from './modules/diagnostics';
 import { blueprintCatalogModule } from './modules/catalog';
 import { blueprintApiDocsModule } from './modules/apiDocs';
 
 export default createApp({
   features: [
     themeModule,
+    diagnosticsModule,
     catalogPlugin,
     blueprintCatalogModule,
     blueprintApiDocsModule,
@@ -40,6 +43,7 @@ export default createApp({
     argocdModule,
     vaultModule,
     grafanaModule,
+    jiraModule,
     navModule,
     homeModule,
   ],

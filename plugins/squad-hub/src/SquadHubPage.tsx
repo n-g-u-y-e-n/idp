@@ -10,6 +10,7 @@ import {
   FormGroup,
   HTMLSelect,
   HTMLTable,
+  Pre,
   ProgressBar,
   Section,
   SectionCard,
@@ -32,9 +33,12 @@ import {
 } from '@internal/plugin-uat-k8s-ops';
 import {
   ArchSystemRecord,
+  formatUnknownErrorLog,
+  LOADING_DEADLINE_MS,
   OrgMembershipRecord,
   OrgUnitRecord,
   OrgUserRecord,
+  withLoadingDeadline,
 } from '@internal/shared-types';
 
 type SquadTabId = 'services' | 'apis' | 'triage';
@@ -49,6 +53,7 @@ export const SquadHubPage = () => {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorLog, setErrorLog] = useState<string | null>(null);
   const [tab, setTab] = useState<SquadTabId>('services');
 
   const [groups, setGroups] = useState<Entity[]>([]);
@@ -77,8 +82,10 @@ export const SquadHubPage = () => {
   const [claiming, setClaiming] = useState(false);
 
   const loadAll = useCallback(async () => {
+    const startedAt = Date.now();
     setLoading(true);
     setError(null);
+    setErrorLog(null);
     try {
       const [
         gRes,
@@ -90,27 +97,33 @@ export const SquadHubPage = () => {
         orgUsersRes,
         memRes,
         sysRes,
-      ] = await Promise.all([
-        catalogApi.getEntities({ filter: { kind: 'Group' } }),
-        catalogApi.getEntities({ filter: { kind: 'User' } }),
-        catalogApi.getEntities({ filter: { kind: 'Component' } }),
-        catalogApi.getEntities({ filter: { kind: 'API' } }),
-        uatK8sApi.listWorkloads().catch(() => [] as UatWorkloadItem[]),
-        governanceApi
-          ? governanceApi.listOrgUnits().catch(() => [] as OrgUnitRecord[])
-          : Promise.resolve([] as OrgUnitRecord[]),
-        governanceApi
-          ? governanceApi.listOrgUsers().catch(() => [] as OrgUserRecord[])
-          : Promise.resolve([] as OrgUserRecord[]),
-        governanceApi
-          ? governanceApi
-              .listMemberships()
-              .catch(() => [] as OrgMembershipRecord[])
-          : Promise.resolve([] as OrgMembershipRecord[]),
-        governanceApi
-          ? governanceApi.listSystems().catch(() => [] as ArchSystemRecord[])
-          : Promise.resolve([] as ArchSystemRecord[]),
-      ]);
+      ] = await withLoadingDeadline(
+        Promise.all([
+          catalogApi.getEntities({ filter: { kind: 'Group' } }),
+          catalogApi.getEntities({ filter: { kind: 'User' } }),
+          catalogApi.getEntities({ filter: { kind: 'Component' } }),
+          catalogApi.getEntities({ filter: { kind: 'API' } }),
+          uatK8sApi.listWorkloads().catch(() => [] as UatWorkloadItem[]),
+          governanceApi
+            ? governanceApi.listOrgUnits().catch(() => [] as OrgUnitRecord[])
+            : Promise.resolve([] as OrgUnitRecord[]),
+          governanceApi
+            ? governanceApi.listOrgUsers().catch(() => [] as OrgUserRecord[])
+            : Promise.resolve([] as OrgUserRecord[]),
+          governanceApi
+            ? governanceApi
+                .listMemberships()
+                .catch(() => [] as OrgMembershipRecord[])
+            : Promise.resolve([] as OrgMembershipRecord[]),
+          governanceApi
+            ? governanceApi.listSystems().catch(() => [] as ArchSystemRecord[])
+            : Promise.resolve([] as ArchSystemRecord[]),
+        ]),
+        {
+          label: 'Squad Hub · Load Squads & Inventory',
+          deadlineMs: LOADING_DEADLINE_MS,
+        },
+      );
       setGroups(gRes.items);
       setUsers(uRes.items);
       setComponents(cRes.items);
@@ -125,15 +138,22 @@ export const SquadHubPage = () => {
         g => String(g.spec?.type ?? '').toLowerCase() === 'squad',
       );
       const defaultGroup = squadsOnly[0] ?? gRes.items[0];
-      if (defaultGroup && !selectedSquadName) {
-        setSelectedSquadName(defaultGroup.metadata.name);
+      if (defaultGroup) {
+        setSelectedSquadName(prev => prev || defaultGroup.metadata.name);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Squad Hub · Load Squads & Inventory',
+          elapsedMs: Date.now() - startedAt,
+          deadlineMs: LOADING_DEADLINE_MS,
+        }),
+      );
     } finally {
       setLoading(false);
     }
-  }, [catalogApi, uatK8sApi, governanceApi, selectedSquadName]);
+  }, [catalogApi, uatK8sApi, governanceApi]);
 
   useEffect(() => {
     loadAll();
@@ -376,8 +396,38 @@ export const SquadHubPage = () => {
 
       {loading && <ProgressBar intent="primary" />}
       {error && (
-        <Callout intent="danger" style={{ marginBottom: 12 }}>
-          {error}
+        <Callout
+          intent="danger"
+          icon="error"
+          title={error}
+          style={{ marginBottom: 12 }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {errorLog && (
+              <Pre
+                style={{
+                  margin: 0,
+                  maxHeight: 200,
+                  overflow: 'auto',
+                  fontSize: 11.5,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {errorLog}
+              </Pre>
+            )}
+            <div>
+              <Button
+                size="small"
+                variant="outlined"
+                icon="refresh"
+                onClick={() => loadAll()}
+              >
+                Retry
+              </Button>
+            </div>
+          </div>
         </Callout>
       )}
 

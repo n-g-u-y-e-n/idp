@@ -85,8 +85,8 @@ auth:
   providers:
     guest: {}
     superadmin:
-      username: ${AUTH_SUPERADMIN_USERNAME:-superadmin}
-      password: ${AUTH_SUPERADMIN_PASSWORD:-idp-admin}
+      username: ${AUTH_SUPERADMIN_USERNAME:-admin}
+      password: ${AUTH_SUPERADMIN_PASSWORD:-admin}
       displayName: Platform Superadmin
       email: superadmin@example.com
 
@@ -114,14 +114,6 @@ catalog:
   rules:
     - allow: [Domain, System, Component, API, Resource, Location, Template, Group, User]
   locations:
-    - type: file
-      target: ../../catalog/org/org.yaml
-      rules:
-        - allow: [Domain, Group, User]
-    - type: file
-      target: ../../catalog/examples/entities.yaml
-      rules:
-        - allow: [System, Component, API, Resource]
     - type: file
       target: ../../templates/process-api/template.yaml
       rules:

@@ -31,6 +31,7 @@ import {
   grafanaApiRef,
 } from '@backstage-community/plugin-grafana';
 import { MicroFrontendContainer } from '../../components/MicroFrontendContainer';
+import { useIsDarkTheme } from '../theme/BlueprintRootWrapper';
 
 type GrafanaTab = 'embedded' | 'browser';
 
@@ -73,13 +74,22 @@ function extractTagFromSelector(selector?: string): string | undefined {
   return undefined;
 }
 
-function withKioskMode(rawUrl: string, enabled: boolean): string {
+function withEmbedParams(
+  rawUrl: string,
+  kioskEnabled: boolean,
+  isDark: boolean,
+): string {
   try {
     const parsed = new URL(rawUrl);
-    if (enabled) {
+    if (kioskEnabled) {
       parsed.searchParams.set('kiosk', 'tv');
     } else {
       parsed.searchParams.delete('kiosk');
+    }
+    if (isDark) {
+      parsed.searchParams.set('theme', 'dark');
+    } else {
+      parsed.searchParams.delete('theme');
     }
     return parsed.toString();
   } catch {
@@ -212,9 +222,10 @@ export const GrafanaPage = () => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
 
+  const isDark = useIsDarkTheme();
   const embeddedUrl = useMemo(
-    () => withKioskMode(rawEmbeddedUrl, kioskMode),
-    [rawEmbeddedUrl, kioskMode],
+    () => withEmbedParams(rawEmbeddedUrl, kioskMode, isDark),
+    [rawEmbeddedUrl, kioskMode, isDark],
   );
 
   const [dashboardQuery, setDashboardQuery] = useState('');

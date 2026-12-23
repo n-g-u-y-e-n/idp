@@ -1,8 +1,8 @@
-# Local development infrastructure (PostgreSQL 16 + Redis 7 + HashiCorp Vault dev + Grafana OSS) for Kubernetes.
+# Local development infrastructure (PostgreSQL 16 + Redis 7 + HashiCorp Vault dev + Grafana OSS + WireMock) for Kubernetes.
 # Replaces deployment/compose.yml when running against a local K8s cluster.
 #
 # Client Services use type: LoadBalancer so OrbStack, Docker Desktop,
-# Rancher Desktop, and k3d expose localhost:5432, localhost:6379, localhost:8200, and localhost:3001
+# Rancher Desktop, and k3d expose localhost:5432, localhost:6379, localhost:8200, localhost:3001, and localhost:8089
 # directly (matching app-config.yaml & app-config.local.yaml) without needing `kubectl port-forward`.
 # (If using minikube, run `minikube tunnel`; if using kind, install cloud-provider-kind.)
 #
@@ -12,7 +12,8 @@
 #   kubectl -n idp-system rollout status deployment/idp-redis
 #   kubectl -n idp-system rollout status deployment/idp-vault
 #   kubectl -n idp-system rollout status deployment/idp-grafana
-#   kubectl -n idp-system get svc idp-postgres idp-redis idp-vault idp-grafana
+#   kubectl -n idp-system rollout status deployment/idp-wiremock
+#   kubectl -n idp-system get svc idp-postgres idp-redis idp-vault idp-grafana idp-wiremock
 #
 # Upgrading from an earlier manifest (where StatefulSet serviceName changed):
 #   kubectl -n idp-system delete statefulset idp-postgres   # preserves PVC data
@@ -933,3 +934,385 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+---
+# WireMock 3 mock server for local dev external integrations:
+# Jira, DefectDojo, LinearB, GitLab, Jenkins, Argo CD, Loki, and Splunk.
+# Exposed on http://localhost:8089 (admin API at http://localhost:8089/__admin/mappings).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: idp-wiremock-mappings
+  namespace: idp-system
+  labels:
+    app: idp-wiremock
+    app.kubernetes.io/name: idp-wiremock
+    app.kubernetes.io/component: mock-server
+    app.kubernetes.io/part-of: backstage-idp
+data:
+  jira-myself.json: |
+    {
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/rest/api/(2|3)/myself"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "accountId": "dev-admin-01",
+          "name": "admin",
+          "key": "admin",
+          "emailAddress": "admin@example.com",
+          "displayName": "Platform Superadmin",
+          "active": true
+        }
+      }
+    }
+  jira-search-worklogs.json: |
+    {
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/rest/api/(2|3)/search(/jql)?",
+        "queryParameters": {
+          "jql": {
+            "contains": "worklogAuthor"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "transformers": ["response-template"],
+        "body": "{\"total\":4,\"issues\":[{\"key\":\"IDP-104\",\"fields\":{\"summary\":\"Migrate UAT payment-process-api to clean Backstage catalog-info.yaml\",\"status\":{\"name\":\"In Progress\",\"statusCategory\":{\"name\":\"In Progress\"}},\"priority\":{\"name\":\"High\"},\"project\":{\"key\":\"IDP\"},\"assignee\":{\"displayName\":\"Platform Superadmin\"},\"updated\":\"{{now offset='-1 hours' format=\"yyyy-MM-dd'T'HH:mm:ss.SSS'+0000'\"}}\",\"worklog\":{\"worklogs\":[{\"author\":{\"accountId\":\"dev-admin-01\",\"displayName\":\"Platform Superadmin\"},\"timeSpentSeconds\":10800,\"started\":\"{{now offset='-1 days' format=\"yyyy-MM-dd'T'09:30:00.000'+0000'\"}}\",\"comment\":\"Updated catalog-info annotations and verified UAT ownership rules\"},{\"author\":{\"accountId\":\"dev-admin-01\",\"displayName\":\"Platform Superadmin\"},\"timeSpentSeconds\":7200,\"started\":\"{{now format=\"yyyy-MM-dd'T'10:00:00.000'+0000'\"}}\",\"comment\":\"Added WireMock integration mappings for local dev\"}]}}},{\"key\":\"PAY-219\",\"fields\":{\"summary\":\"Add readiness probe and CPU/memory limits for UAT payment deployment\",\"status\":{\"name\":\"In Review\",\"statusCategory\":{\"name\":\"In Progress\"}},\"priority\":{\"name\":\"High\"},\"project\":{\"key\":\"PAY\"},\"assignee\":{\"displayName\":\"Platform Superadmin\"},\"updated\":\"{{now offset='-4 hours' format=\"yyyy-MM-dd'T'HH:mm:ss.SSS'+0000'\"}}\",\"worklog\":{\"worklogs\":[{\"author\":{\"accountId\":\"dev-admin-01\",\"displayName\":\"Platform Superadmin\"},\"timeSpentSeconds\":14400,\"started\":\"{{now offset='-2 days' format=\"yyyy-MM-dd'T'13:15:00.000'+0000'\"}}\",\"comment\":\"Tuned K8s startup/readiness probes on payment-uat\"}]}}},{\"key\":\"SEC-88\",\"fields\":{\"summary\":\"Upgrade Spring Boot BOM to remediate CVE-2025-22235\",\"status\":{\"name\":\"In Progress\",\"statusCategory\":{\"name\":\"In Progress\"}},\"priority\":{\"name\":\"Highest\"},\"project\":{\"key\":\"SEC\"},\"assignee\":{\"displayName\":\"Platform Superadmin\"},\"updated\":\"{{now offset='-1 days' format=\"yyyy-MM-dd'T'HH:mm:ss.SSS'+0000'\"}}\",\"worklog\":{\"worklogs\":[{\"author\":{\"accountId\":\"dev-admin-01\",\"displayName\":\"Platform Superadmin\"},\"timeSpentSeconds\":12600,\"started\":\"{{now offset='-3 days' format=\"yyyy-MM-dd'T'14:00:00.000'+0000'\"}}\",\"comment\":\"Verified BOM alignment and re-ran DefectDojo SCA scan\"}]}}},{\"key\":\"OMNI-312\",\"fields\":{\"summary\":\"Enable dark-mode contrast parity across Blueprint workspace views\",\"status\":{\"name\":\"Done\",\"statusCategory\":{\"name\":\"Done\"}},\"priority\":{\"name\":\"Medium\"},\"project\":{\"key\":\"OMNI\"},\"assignee\":{\"displayName\":\"Platform Superadmin\"},\"updated\":\"{{now offset='-2 days' format=\"yyyy-MM-dd'T'HH:mm:ss.SSS'+0000'\"}}\",\"worklog\":{\"worklogs\":[{\"author\":{\"accountId\":\"dev-admin-01\",\"displayName\":\"Platform Superadmin\"},\"timeSpentSeconds\":16200,\"started\":\"{{now offset='-4 days' format=\"yyyy-MM-dd'T'11:00:00.000'+0000'\"}}\",\"comment\":\"Fixed Auto-mode bp6-dark sync and removed duplicate PageLayout headers\"}]}}}]}"
+      }
+    }
+  jira-search-issues.json: |
+    {
+      "priority": 5,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/rest/api/(2|3)/search(/jql)?"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "transformers": ["response-template"],
+        "body": "{\"total\":7,\"issues\":[{\"key\":\"IDP-104\",\"fields\":{\"summary\":\"Migrate UAT payment-process-api to clean Backstage catalog-info.yaml\",\"status\":{\"name\":\"In Progress\",\"statusCategory\":{\"name\":\"In Progress\"}},\"priority\":{\"name\":\"High\"},\"project\":{\"key\":\"IDP\"},\"assignee\":{\"displayName\":\"Platform Superadmin\"},\"updated\":\"{{now offset='-1 hours' format=\"yyyy-MM-dd'T'HH:mm:ss.SSS'+0000'\"}}\"}},{\"key\":\"IDP-118\",\"fields\":{\"summary\":\"Add 30s loading deadline and inline UI diagnostics log across portal\",\"status\":{\"name\":\"Done\",\"statusCategory\":{\"name\":\"Done\"}},\"priority\":{\"name\":\"High\"},\"project\":{\"key\":\"IDP\"},\"assignee\":{\"displayName\":\"Platform Superadmin\"},\"updated\":\"{{now offset='-2 hours' format=\"yyyy-MM-dd'T'HH:mm:ss.SSS'+0000'\"}}\"}},{\"key\":\"PAY-219\",\"fields\":{\"summary\":\"Add readiness probe and CPU/memory limits for UAT payment deployment\",\"status\":{\"name\":\"In Review\",\"statusCategory\":{\"name\":\"In Progress\"}},\"priority\":{\"name\":\"High\"},\"project\":{\"key\":\"PAY\"},\"assignee\":{\"displayName\":\"An Nguyen\"},\"updated\":\"{{now offset='-5 hours' format=\"yyyy-MM-dd'T'HH:mm:ss.SSS'+0000'\"}}\"}},{\"key\":\"PAY-224\",\"fields\":{\"summary\":\"Add circuit breaker fallback metrics for NAPAS QR adapter\",\"status\":{\"name\":\"To Do\",\"statusCategory\":{\"name\":\"To Do\"}},\"priority\":{\"name\":\"Medium\"},\"project\":{\"key\":\"PAY\"},\"assignee\":{\"displayName\":\"Minh Tran\"},\"updated\":\"{{now offset='-1 days' format=\"yyyy-MM-dd'T'HH:mm:ss.SSS'+0000'\"}}\"}},{\"key\":\"SEC-88\",\"fields\":{\"summary\":\"Upgrade Spring Boot BOM to remediate CVE-2025-22235\",\"status\":{\"name\":\"In Progress\",\"statusCategory\":{\"name\":\"In Progress\"}},\"priority\":{\"name\":\"Highest\"},\"project\":{\"key\":\"SEC\"},\"assignee\":{\"displayName\":\"Linh Le\"},\"updated\":\"{{now offset='-1 days' format=\"yyyy-MM-dd'T'HH:mm:ss.SSS'+0000'\"}}\"}},{\"key\":\"SEC-91\",\"fields\":{\"summary\":\"Enforce Content-Security-Policy header on Spring Actuator endpoints\",\"status\":{\"name\":\"To Do\",\"statusCategory\":{\"name\":\"To Do\"}},\"priority\":{\"name\":\"Medium\"},\"project\":{\"key\":\"SEC\"},\"assignee\":{\"displayName\":\"Linh Le\"},\"updated\":\"{{now offset='-2 days' format=\"yyyy-MM-dd'T'HH:mm:ss.SSS'+0000'\"}}\"}},{\"key\":\"OMNI-312\",\"fields\":{\"summary\":\"Enable dark-mode contrast parity across Blueprint workspace views\",\"status\":{\"name\":\"Done\",\"statusCategory\":{\"name\":\"Done\"}},\"priority\":{\"name\":\"Low\"},\"project\":{\"key\":\"OMNI\"},\"assignee\":{\"displayName\":\"Platform Superadmin\"},\"updated\":\"{{now offset='-3 days' format=\"yyyy-MM-dd'T'HH:mm:ss.SSS'+0000'\"}}\"}}]}"
+      }
+    }
+  jira-browse-page.json: |
+    {
+      "priority": 10,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/browse/([A-Z]+-[0-9]+)"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "text/html; charset=utf-8"
+        },
+        "transformers": ["response-template"],
+        "body": "<!doctype html><html><head><title>{{request.pathSegments.[1]}} — Mock Jira</title><style>body{font-family:system-ui,sans-serif;background:#1c2127;color:#f6f7f9;padding:32px;max-width:720px;margin:0 auto}code{background:#2f343c;padding:2px 6px;border-radius:3px}</style></head><body><h2>{{request.pathSegments.[1]}}</h2><p>Served by local <code>idp-wiremock</code> (<code>http://localhost:8089</code>).</p><p>Inspect stubs at <a style=\"color:#8abbff\" href=\"/__admin/mappings\">/__admin/mappings</a>.</p></body></html>"
+      }
+    }
+  defectdojo-products.json: |
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/api/v2/products/"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "count": 3,
+          "results": [
+            { "id": 1, "name": "payment-process-api" },
+            { "id": 2, "name": "core-payment-system-api" },
+            { "id": 3, "name": "t24-ledger-system-api" }
+          ]
+        }
+      }
+    }
+  defectdojo-findings.json: |
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/api/v2/findings/"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "transformers": ["response-template"],
+        "body": "{\"count\":4,\"results\":[{\"id\":5101,\"title\":\"Spring Framework CVE-2025-22235 transitive dependency\",\"severity\":\"High\",\"cve\":\"CVE-2025-22235\",\"verified\":false,\"age\":9,\"sla_expiration_date\":\"{{now offset='+12 days' format='yyyy-MM-dd'}}\",\"related_fields\":{\"test\":{\"engagement\":{\"product\":{\"name\":\"payment-process-api\"}}}}},{\"id\":5102,\"title\":\"Missing Content-Security-Policy header on actuator endpoint\",\"severity\":\"Medium\",\"cve\":null,\"verified\":true,\"age\":18,\"sla_expiration_date\":\"{{now offset='-3 days' format='yyyy-MM-dd'}}\",\"related_fields\":{\"test\":{\"engagement\":{\"product\":{\"name\":\"core-payment-system-api\"}}}}},{\"id\":5103,\"title\":\"Outdated Jackson databind minor version\",\"severity\":\"Low\",\"cve\":\"CVE-2024-56120\",\"verified\":false,\"age\":4,\"sla_expiration_date\":\"{{now offset='+25 days' format='yyyy-MM-dd'}}\",\"related_fields\":{\"test\":{\"engagement\":{\"product\":{\"name\":\"t24-ledger-system-api\"}}}}},{\"id\":5104,\"title\":\"TLS 1.1 cipher suite enabled on legacy ESB ingress\",\"severity\":\"Critical\",\"cve\":\"CVE-2025-11004\",\"verified\":true,\"age\":15,\"sla_expiration_date\":\"{{now offset='-1 days' format='yyyy-MM-dd'}}\",\"related_fields\":{\"test\":{\"engagement\":{\"product\":{\"name\":\"esb-notification-worker\"}}}}}]}"
+      }
+    }
+  linearb-health.json: |
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/api/v1/health"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "ok",
+          "provider": "linearb-wiremock"
+        }
+      }
+    }
+  linearb-measurements.json: |
+    {
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v2/measurements"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "metrics": [
+            {
+              "deployment_frequency": 14.2,
+              "cycle_time_hours": 26.4,
+              "change_failure_rate": 2.9,
+              "mttr_minutes": 34
+            }
+          ]
+        }
+      }
+    }
+  gitlab-user.json: |
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/api/v4/user"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": 42,
+          "username": "admin",
+          "name": "Platform Superadmin",
+          "email": "admin@example.com",
+          "state": "active"
+        }
+      }
+    }
+  jenkins-me.json: |
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/me/api/json"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "id": "admin",
+          "fullName": "Platform Superadmin"
+        }
+      }
+    }
+  argocd-userinfo.json: |
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/api/v1/session/userinfo"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "loggedIn": true,
+          "username": "admin",
+          "iss": "argocd",
+          "groups": ["idp-admins"]
+        }
+      }
+    }
+  argocd-applications.json: |
+    {
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/api/v1/applications.*"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "items": [
+            {
+              "metadata": { "name": "payment-process-api-uat", "namespace": "argocd" },
+              "spec": { "project": "payment-hub", "destination": { "namespace": "payment-uat" } },
+              "status": {
+                "sync": { "status": "Synced", "revision": "a1b2c3d4" },
+                "health": { "status": "Healthy" }
+              }
+            }
+          ]
+        }
+      }
+    }
+  loki-query-range.json: |
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/loki/api/v1/query_range"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "transformers": ["response-template"],
+        "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"streams\",\"result\":[{\"stream\":{\"app\":\"payment-process-api\",\"env\":\"uat\",\"level\":\"INFO\"},\"values\":[[\"{{now offset='-45 seconds' format='epoch'}}000000\",\"Completed downstream T24 ledger balance check in 38ms (wiremock-loki)\"],[\"{{now offset='-20 seconds' format='epoch'}}000000\",\"Published payment.settled event to Kafka topic payment.events.uat\"]]},{\"stream\":{\"app\":\"payment-process-api\",\"env\":\"uat\",\"level\":\"WARN\"},\"values\":[[\"{{now offset='-10 seconds' format='epoch'}}000000\",\"NAPAS QR upstream p95 latency 640ms approaching 800ms SLO threshold\"]]}]}}"
+      }
+    }
+  splunk-context.json: |
+    {
+      "request": {
+        "method": "GET",
+        "urlPath": "/services/authentication/current-context"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "entry": [
+            {
+              "name": "context",
+              "content": {
+                "username": "admin",
+                "roles": ["user", "idp_readonly"]
+              }
+            }
+          ]
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: idp-wiremock
+  namespace: idp-system
+  labels:
+    app: idp-wiremock
+    app.kubernetes.io/name: idp-wiremock
+    app.kubernetes.io/component: mock-server
+    app.kubernetes.io/part-of: backstage-idp
+spec:
+  type: LoadBalancer
+  selector:
+    app: idp-wiremock
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8089
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: idp-wiremock
+  namespace: idp-system
+  labels:
+    app: idp-wiremock
+    app.kubernetes.io/name: idp-wiremock
+    app.kubernetes.io/component: mock-server
+    app.kubernetes.io/part-of: backstage-idp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: idp-wiremock
+  template:
+    metadata:
+      labels:
+        app: idp-wiremock
+        app.kubernetes.io/name: idp-wiremock
+        app.kubernetes.io/component: mock-server
+        app.kubernetes.io/part-of: backstage-idp
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 15
+      containers:
+        - name: wiremock
+          image: wiremock/wiremock:3.12.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - --port=8080
+            - --global-response-templating
+            - --verbose
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          volumeMounts:
+            - name: wiremock-mappings
+              mountPath: /home/wiremock/mappings
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /__admin/health
+              port: http
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /__admin/health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /__admin/health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+      volumes:
+        - name: wiremock-mappings
+          configMap:
+            name: idp-wiremock-mappings

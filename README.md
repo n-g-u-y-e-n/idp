@@ -112,7 +112,7 @@ packages/app/src/
 
 ### Catalog, Templates & Deployment
 
-- **`catalog/org/org.yaml` & `catalog/examples/entities.yaml`**: Loaded by default in `app-config.yaml`. Includes sample services (`payment-process-api`, `core-payment-system-api`) annotated for Vault, Grafana, Kubernetes, and Argo CD.
+- **Database-Backed Software Catalog (`org-governance-backend`)**: Domains, Groups, Users, Systems, Components, APIs, and Resources are projected from PostgreSQL via `@internal/module-catalog-backend-module-org-governance` (`OrgEntityProvider` and `BrownfieldInventoryEntityProvider`), rather than loaded from static example YAML files.
 - **`templates/process-api/` & `templates/system-api/`**: Backstage Scaffolder templates for scaffolding new Process API and System API services.
 - **`deployment/Dockerfile`**: Multi-stage `node:24-bookworm-slim` container running as non-root `node` user on port `7007`.
 - **`deployment/compose.yml`**: Minimal Docker Compose stack (PostgreSQL 16 + Redis 7).
@@ -202,6 +202,7 @@ Local LoadBalancer endpoints exposed by `local-infra.yaml` (matching `app-config
 | Redis 7              | `localhost:6379`        | No auth (dev only)                                                                            |
 | HashiCorp Vault 1.18 | `http://localhost:8200` | Token `dev-placeholder`; sample KV v2 secrets seeded under `secrets/` and `secret/`           |
 | Grafana OSS 11.6.0   | `http://localhost:3001` | Anonymous Viewer enabled; admin login `admin` / `admin`; `Payment Hub` dashboards provisioned |
+| WireMock 3.12.1      | `http://localhost:8089` | Mocks Jira, DefectDojo, LinearB, GitLab, Jenkins, Argo CD, Loki & Splunk (`/__admin/mappings`) |
 
 _(If using `minikube`, run `minikube tunnel`; if using `kind`, install `cloud-provider-kind`.)_
 

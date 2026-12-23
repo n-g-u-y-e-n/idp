@@ -60,6 +60,7 @@
     "@internal/plugin-squad-hub": "0.1.0",
     "@internal/plugin-uat-k8s-ops": "0.1.0",
     "@internal/plugin-user-connections": "0.1.0",
+    "@internal/shared-types": "0.1.0",
     "@material-ui/core": "^4.12.2",
     "@material-ui/icons": "^4.9.1",
     "react": "^18.0.2",

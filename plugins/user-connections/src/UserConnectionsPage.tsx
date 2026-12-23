@@ -5,13 +5,19 @@ import {
   FormGroup,
   InputGroup,
   Intent,
+  Pre,
   ProgressBar,
   Section,
   SectionCard,
   Tag,
 } from '@blueprintjs/core';
 import { useApi } from '@backstage/frontend-plugin-api';
-import { ConnectionStatus } from '@internal/shared-types';
+import {
+  ConnectionStatus,
+  formatUnknownErrorLog,
+  LOADING_DEADLINE_MS,
+  withLoadingDeadline,
+} from '@internal/shared-types';
 import {
   ConnectionProviderId,
   UserConnectionItem,
@@ -46,12 +52,18 @@ export const UserConnectionsPanel = () => {
     Record<string, { type: 'info' | 'error'; text: string }>
   >({});
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [globalErrorLog, setGlobalErrorLog] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    const startedAt = Date.now();
     setLoading(true);
     setGlobalError(null);
+    setGlobalErrorLog(null);
     try {
-      const data = await api.listConnections();
+      const data = await withLoadingDeadline(api.listConnections(), {
+        label: 'Connections · Load Integration Credentials',
+        deadlineMs: LOADING_DEADLINE_MS,
+      });
       setItems(data.items);
       setDrafts(prev => {
         const next: Record<string, FormDraft> = { ...prev };
@@ -66,6 +78,13 @@ export const UserConnectionsPanel = () => {
       });
     } catch (err) {
       setGlobalError(err instanceof Error ? err.message : String(err));
+      setGlobalErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Connections · Load Integration Credentials',
+          elapsedMs: Date.now() - startedAt,
+          deadlineMs: LOADING_DEADLINE_MS,
+        }),
+      );
     } finally {
       setLoading(false);
     }
@@ -193,8 +212,38 @@ export const UserConnectionsPanel = () => {
     <div>
       {loading && <ProgressBar intent="primary" />}
       {globalError && (
-        <Callout intent="danger" style={{ marginBottom: 12 }}>
-          {globalError}
+        <Callout
+          intent="danger"
+          icon="error"
+          title={globalError}
+          style={{ marginBottom: 12 }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {globalErrorLog && (
+              <Pre
+                style={{
+                  margin: 0,
+                  maxHeight: 200,
+                  overflow: 'auto',
+                  fontSize: 11.5,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {globalErrorLog}
+              </Pre>
+            )}
+            <div>
+              <Button
+                size="small"
+                variant="outlined"
+                icon="refresh"
+                onClick={() => load()}
+              >
+                Retry
+              </Button>
+            </div>
+          </div>
         </Callout>
       )}
 
@@ -349,14 +398,6 @@ export const UserConnectionsSettingsTab = () => (
 
 export const UserConnectionsPage = () => (
   <div className="idp-page">
-    <div className="idp-toolbar">
-      <div className="idp-toolbar-left">
-        <h1 className="idp-page-title">Integration Connections</h1>
-        <Tag minimal intent="primary" icon="lock">
-          AES-256-GCM Per-User Encrypted Vault
-        </Tag>
-      </div>
-    </div>
     <UserConnectionsPanel />
   </div>
 );

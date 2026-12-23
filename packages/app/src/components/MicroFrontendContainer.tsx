@@ -2,11 +2,18 @@ import { ReactNode, useEffect, useState } from 'react';
 import {
   AnchorButton,
   Button,
+  Callout,
   Collapse,
+  Pre,
   ProgressBar,
   Tag,
   Tooltip,
 } from '@blueprintjs/core';
+import {
+  formatLoadingDiagnosticLog,
+  LOADING_DEADLINE_MS,
+  loadingDiagnosticsBus,
+} from '@internal/shared-types';
 
 export interface MicroFrontendContainerProps {
   title: string;
@@ -45,6 +52,7 @@ export const MicroFrontendContainer = ({
 }: MicroFrontendContainerProps) => {
   const [internalFrameKey, setInternalFrameKey] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [timeoutLog, setTimeoutLog] = useState<string | null>(null);
   const [internalFullscreen, setInternalFullscreen] = useState(false);
   const [internalShowHelp, setInternalShowHelp] = useState(false);
 
@@ -61,8 +69,36 @@ export const MicroFrontendContainer = ({
   };
 
   useEffect(() => {
+    const startedAtMs = Date.now();
+    const startedAt = new Date(startedAtMs).toISOString();
     setLoading(true);
-  }, [src, combinedFrameKey]);
+    setTimeoutLog(null);
+
+    const timer = setTimeout(() => {
+      const elapsedMs = Date.now() - startedAtMs;
+      const entry = loadingDiagnosticsBus.emit({
+        kind: 'timeout',
+        label: `Embedded iframe · ${title}`,
+        url: src,
+        method: 'IFRAME',
+        startedAt,
+        elapsedMs,
+        deadlineMs: LOADING_DEADLINE_MS,
+        message: `Embedded view "${title}" did not finish loading within ${Math.round(LOADING_DEADLINE_MS / 1000)}s.`,
+        details: {
+          title,
+          src,
+          hint: 'Check that the backing service is running and permits framing (CSP frame-ancestors / X-Frame-Options).',
+        },
+      });
+      setLoading(false);
+      setTimeoutLog(formatLoadingDiagnosticLog(entry));
+    }, LOADING_DEADLINE_MS);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [src, combinedFrameKey, title]);
 
   useEffect(() => {
     if (!isFullscreen) return undefined;
@@ -249,6 +285,48 @@ export const MicroFrontendContainer = ({
             <ProgressBar intent="primary" />
           </div>
         )}
+        {timeoutLog && (
+          <div style={{ padding: 12, background: 'var(--idp-bg-surface)', borderBottom: '1px solid var(--idp-border)' }}>
+            <Callout
+              intent="danger"
+              icon="error"
+              title={`${title} exceeded ${Math.round(LOADING_DEADLINE_MS / 1000)}s loading deadline`}
+            >
+              <Pre
+                style={{
+                  margin: '8px 0',
+                  maxHeight: 180,
+                  overflow: 'auto',
+                  fontSize: 11.5,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {timeoutLog}
+              </Pre>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  icon="refresh"
+                  onClick={() => setInternalFrameKey(prev => prev + 1)}
+                >
+                  Reload
+                </Button>
+                <AnchorButton
+                  size="small"
+                  variant="outlined"
+                  icon="share"
+                  href={src}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open in New Tab
+                </AnchorButton>
+              </div>
+            </Callout>
+          </div>
+        )}
         <iframe
           key={combinedFrameKey}
           title={title}
@@ -258,12 +336,15 @@ export const MicroFrontendContainer = ({
             flex: 1,
             border: 0,
             display: 'block',
-            background: '#ffffff',
+            background: 'var(--idp-bg-surface)',
           }}
           allow="clipboard-read; clipboard-write; fullscreen"
           referrerPolicy="strict-origin-when-cross-origin"
           sandbox={sandbox}
-          onLoad={() => setLoading(false)}
+          onLoad={() => {
+            setLoading(false);
+            setTimeoutLog(null);
+          }}
         />
       </div>
     </div>

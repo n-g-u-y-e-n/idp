@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
   Callout,
@@ -7,6 +7,7 @@ import {
   HTMLTable,
   InputGroup,
   Intent,
+  Pre,
   ProgressBar,
   Section,
   SectionCard,
@@ -15,7 +16,12 @@ import {
   Tag,
 } from '@blueprintjs/core';
 import { useApi } from '@backstage/frontend-plugin-api';
-import { NonProdEnvironment } from '@internal/shared-types';
+import {
+  formatUnknownErrorLog,
+  LOADING_DEADLINE_MS,
+  NonProdEnvironment,
+  withLoadingDeadline,
+} from '@internal/shared-types';
 import {
   DefectDojoSummary,
   DoraMetricsSnapshot,
@@ -32,6 +38,7 @@ export const OperationsHubPage = () => {
   const [tab, setTab] = useState<OpsTabId>('dora');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorLog, setErrorLog] = useState<string | null>(null);
 
   const [dojo, setDojo] = useState<DefectDojoSummary | null>(null);
   const [dora, setDora] = useState<DoraMetricsSnapshot | null>(null);
@@ -46,34 +53,45 @@ export const OperationsHubPage = () => {
   const [logCorrelationId, setLogCorrelationId] = useState('');
   const [logResults, setLogResults] = useState<LogEntry[]>([]);
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadOps = useCallback(async () => {
+    const startedAt = Date.now();
     setLoading(true);
-    Promise.all([
-      api.getDefectDojoFindings(),
-      api.getDoraMetrics('payment-platform', 30),
-      api.getJiraIssues(),
-      api.getRedisHealth(),
-    ])
-      .then(([d, m, j, r]) => {
-        if (cancelled) return;
-        setDojo(d);
-        setDora(m);
-        setIssues(j);
-        setRedis(r);
-      })
-      .catch(err => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    setError(null);
+    setErrorLog(null);
+    try {
+      const [d, m, j, r] = await withLoadingDeadline(
+        Promise.all([
+          api.getDefectDojoFindings(),
+          api.getDoraMetrics('payment-platform', 30),
+          api.getJiraIssues(),
+          api.getRedisHealth(),
+        ]),
+        {
+          label: 'Operations Hub · Load Telemetry',
+          deadlineMs: LOADING_DEADLINE_MS,
+        },
+      );
+      setDojo(d);
+      setDora(m);
+      setIssues(j);
+      setRedis(r);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Operations Hub · Load Telemetry',
+          elapsedMs: Date.now() - startedAt,
+          deadlineMs: LOADING_DEADLINE_MS,
+        }),
+      );
+    } finally {
+      setLoading(false);
+    }
   }, [api]);
+
+  useEffect(() => {
+    loadOps();
+  }, [loadOps]);
 
   const handleLogSearch = async () => {
     setError(null);
@@ -92,20 +110,40 @@ export const OperationsHubPage = () => {
 
   return (
     <div className="idp-page">
-      <div className="idp-toolbar">
-        <div className="idp-toolbar-left">
-          <h1 className="idp-page-title">Operations Hub</h1>
-          <span className="idp-page-subtitle">
-            DORA delivery metrics, security findings, unified non-prod logs &amp;
-            Redis telemetry
-          </span>
-        </div>
-      </div>
-
       {loading && <ProgressBar intent="primary" />}
       {error && (
-        <Callout intent="danger" style={{ marginBottom: 12 }}>
-          {error}
+        <Callout
+          intent="danger"
+          icon="error"
+          title={error}
+          style={{ marginBottom: 12 }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {errorLog && (
+              <Pre
+                style={{
+                  margin: 0,
+                  maxHeight: 200,
+                  overflow: 'auto',
+                  fontSize: 11.5,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {errorLog}
+              </Pre>
+            )}
+            <div>
+              <Button
+                size="small"
+                variant="outlined"
+                icon="refresh"
+                onClick={() => loadOps()}
+              >
+                Retry
+              </Button>
+            </div>
+          </div>
         </Callout>
       )}
 

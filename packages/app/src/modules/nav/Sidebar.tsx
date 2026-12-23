@@ -42,6 +42,7 @@ const opsIntegrationsReadPerm = createPermission({
 const TOOL_NAV_ITEM_IDS = [
   'page:vault',
   'page:grafana',
+  'page:jira',
   'page:ops-integrations/defectdojo',
   'page:dev-toolbox',
   'page:explore',
@@ -59,6 +60,7 @@ function resolveBlueprintIcon(id: string, href: string): IconName {
   if (id === 'page:ops-integrations/defectdojo') return 'warning-sign';
   if (id === 'page:vault' || href.startsWith('/vault')) return 'lock';
   if (id === 'page:grafana' || href.startsWith('/grafana')) return 'timeline-area-chart';
+  if (id === 'page:jira' || href.startsWith('/tools/jira')) return 'projects';
   if (id === 'page:dev-toolbox') return 'wrench';
   if (id === 'page:explore') return 'compass';
   if (id === 'page:org-governance') return 'shield';
@@ -164,130 +166,88 @@ const BlueprintNavLink = ({
 };
 
 const BlueprintSidebarNav = ({ navItems }: NavContentComponentProps) => {
-  const { collapsed, setOmnibarOpen, setNavRoutes } = useWorkspaceShell();
-      const identityApi = useApi(identityApiRef);
-      const [toolsOpen, setToolsOpen] = useState(true);
+  const { collapsed, setNavRoutes } = useWorkspaceShell();
+  const identityApi = useApi(identityApiRef);
+  const [toolsOpen, setToolsOpen] = useState(true);
 
-      const homeItem = navItems.take('page:home');
-      const catalogItem = navItems.take('page:catalog');
-      const apiDocsItem = navItems.take('page:api-docs');
-      const squadHubItem = navItems.take('page:squad-hub');
-      const techdocsItem = navItems.take('page:techdocs');
-      const scaffolderItem = navItems.take('page:scaffolder');
+  const homeItem = navItems.take('page:home');
+  const catalogItem = navItems.take('page:catalog');
+  const apiDocsItem = navItems.take('page:api-docs');
+  const squadHubItem = navItems.take('page:squad-hub');
+  const techdocsItem = navItems.take('page:techdocs');
+  const scaffolderItem = navItems.take('page:scaffolder');
 
-      const k8sExplorerItem = navItems.take('page:uat-k8s-ops');
-      const opsItem = navItems.take('page:ops-integrations');
-      const toolItems = TOOL_NAV_ITEM_IDS.map(id => navItems.take(id)).filter(
-        (item): item is NavContentNavItem => Boolean(item),
-      );
+  const k8sExplorerItem = navItems.take('page:uat-k8s-ops');
+  const opsItem = navItems.take('page:ops-integrations');
+  const toolItems = TOOL_NAV_ITEM_IDS.map(id => navItems.take(id)).filter(
+    (item): item is NavContentNavItem => Boolean(item),
+  );
 
-      const governanceItem = navItems.take('page:org-governance');
-      const connectionsItem = navItems.take('page:user-connections');
-      const settingsItem = navItems.take('page:user-settings');
-      navItems.take('page:search');
-      navItems.take('page:catalog-import');
+  const governanceItem = navItems.take('page:org-governance');
+  const connectionsItem = navItems.take('page:user-connections');
+  const settingsItem = navItems.take('page:user-settings');
+  navItems.take('page:search');
+  navItems.take('page:catalog-import');
 
-      const remainingItems = navItems.rest();
+  const remainingItems = navItems.rest();
 
-      const primaryItems = [
-        homeItem,
-        catalogItem,
-        apiDocsItem,
-        squadHubItem,
-        techdocsItem,
-        scaffolderItem,
-        ...remainingItems,
-      ].filter((item): item is NavContentNavItem => Boolean(item));
+  const primaryItems = [
+    homeItem,
+    catalogItem,
+    apiDocsItem,
+    squadHubItem,
+    techdocsItem,
+    scaffolderItem,
+    ...remainingItems,
+  ].filter((item): item is NavContentNavItem => Boolean(item));
 
-      const discoveredRoutes = useMemo<NavRouteDescriptor[]>(() => {
-        const all: Array<{ item?: NavContentNavItem; section: string }> = [
-          ...primaryItems.map(item => ({ item, section: 'Workspace' })),
-          { item: k8sExplorerItem, section: 'Operations' },
-          { item: opsItem, section: 'Operations' },
-          ...toolItems.map(item => ({ item, section: 'Tools' })),
-          { item: governanceItem, section: 'Platform' },
-          { item: connectionsItem, section: 'Settings' },
-          { item: settingsItem, section: 'Settings' },
-        ];
-        return all
-          .filter((entry): entry is { item: NavContentNavItem; section: string } =>
-            Boolean(entry.item),
-          )
-          .map(({ item, section }) => ({
-            id: item.node.spec.id,
-            title: resolveNavLabel(item),
-            href: item.href,
-            section,
-          }));
-      }, [
-        primaryItems,
-        k8sExplorerItem,
-        opsItem,
-        toolItems,
-        governanceItem,
-        connectionsItem,
-        settingsItem,
-      ]);
+  const discoveredRoutes: NavRouteDescriptor[] = [
+    ...primaryItems.map(item => ({ item, section: 'Workspace' })),
+    { item: k8sExplorerItem, section: 'Operations' },
+    { item: opsItem, section: 'Operations' },
+    ...toolItems.map(item => ({ item, section: 'Tools' })),
+    { item: governanceItem, section: 'Platform' },
+    { item: connectionsItem, section: 'Settings' },
+    { item: settingsItem, section: 'Settings' },
+  ]
+    .filter((entry): entry is { item: NavContentNavItem; section: string } =>
+      Boolean(entry.item),
+    )
+    .map(({ item, section }) => ({
+      id: item.node.spec.id,
+      title: resolveNavLabel(item),
+      href: item.href,
+      section,
+    }));
 
-      useEffect(() => {
-        setNavRoutes(discoveredRoutes);
-      }, [discoveredRoutes, setNavRoutes]);
+  const routesSignature = discoveredRoutes
+    .map(r => `${r.id}|${r.title}|${r.href}|${r.section}`)
+    .join('||');
 
-      return (
-        <aside
-          className={`idp-sidebar ${collapsed ? 'idp-sidebar--collapsed' : ''}`}
-          aria-label="Primary workspace navigation"
-        >
-          <RouterLink
-            to="/"
-            className="idp-sidebar-brand"
-            style={
-              collapsed ? { justifyContent: 'center', padding: 0 } : undefined
-            }
-          >
-            {collapsed ? <LogoIcon /> : <LogoFull />}
-          </RouterLink>
+  useEffect(() => {
+    setNavRoutes(discoveredRoutes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routesSignature, setNavRoutes]);
 
-          <div className="idp-sidebar-scroll">
-            <button
-              type="button"
-              className="idp-nav-link"
-              onClick={() => setOmnibarOpen(true)}
-              style={
-                collapsed
-                  ? { justifyContent: 'center', padding: 0, marginBottom: 6 }
-                  : {
-                      justifyContent: 'space-between',
-                      background: 'var(--idp-bg-subtle)',
-                      border: '1px solid var(--idp-border)',
-                      marginBottom: 6,
-                    }
-              }
-              aria-label="Quick Jump (Cmd+K)"
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <span className="idp-nav-link-icon">
-                  <Icon icon="search" size={13} />
-                </span>
-                {!collapsed && (
-                  <span style={{ color: 'var(--idp-fg-secondary)' }}>
-                    Quick Jump...
-                  </span>
-                )}
-              </span>
-              {!collapsed && (
-                <span
-                  className="idp-mono"
-                  style={{ fontSize: 10, color: 'var(--idp-fg-muted)' }}
-                >
-                  ⌘K
-                </span>
-              )}
-            </button>
+  return (
+    <aside
+      className={`idp-sidebar ${collapsed ? 'idp-sidebar--collapsed' : ''}`}
+      aria-label="Primary workspace navigation"
+    >
+      <RouterLink
+        to="/"
+        className="idp-sidebar-brand"
+        style={
+          collapsed ? { justifyContent: 'center', padding: 0 } : undefined
+        }
+      >
+        {collapsed ? <LogoIcon /> : <LogoFull />}
+      </RouterLink>
 
-            {!collapsed && (
-              <div className="idp-nav-section-label">Workspace</div>
-            )}
+      <div className="idp-sidebar-scroll">
+        {!collapsed && (
+          <div className="idp-nav-section-label">Workspace</div>
+        )}
             {primaryItems.map(item => (
               <BlueprintNavLink
                 key={item.node.spec.id}

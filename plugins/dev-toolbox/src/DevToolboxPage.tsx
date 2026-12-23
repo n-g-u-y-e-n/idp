@@ -7,7 +7,6 @@ import {
   SectionCard,
   Tab,
   Tabs,
-  Tag,
   TextArea,
 } from '@blueprintjs/core';
 import {
@@ -40,13 +39,6 @@ export const DevToolboxPage = () => {
 
   return (
     <div className="idp-page">
-      <div className="idp-toolbar">
-        <div className="idp-toolbar-left">
-          <h1 className="idp-page-title">Dev Toolbox</h1>
-          <Tag minimal>Client-Side Only · Zero Network Egress</Tag>
-        </div>
-      </div>
-
       <Section compact title="Developer Utilities">
         <SectionCard padded>
           <div style={{ marginBottom: 12 }}>

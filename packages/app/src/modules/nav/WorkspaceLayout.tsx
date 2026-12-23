@@ -8,25 +8,41 @@ import {
   MenuDivider,
   MenuItem,
   Navbar,
-  NavbarDivider,
   NavbarGroup,
   Popover,
-  Tag,
   Tooltip,
 } from '@blueprintjs/core';
 import {
   appThemeApiRef,
-  configApiRef,
   coreExtensionData,
   identityApiRef,
   useApiHolder,
 } from '@backstage/frontend-plugin-api';
 import appPlugin from '@backstage/plugin-app';
+import { useIsDarkTheme } from '../theme/BlueprintRootWrapper';
+import { LoadingDiagnosticsBanner } from '../diagnostics/LoadingDiagnosticsBanner';
 import { OmnibarSearch } from './OmnibarSearch';
 import {
   useWorkspaceShell,
   WorkspaceShellProvider,
 } from './WorkspaceShellContext';
+
+export function isMacPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & {
+    userAgentData?: { platform?: string };
+  };
+  const platform =
+    nav.userAgentData?.platform ||
+    navigator.platform ||
+    navigator.userAgent ||
+    '';
+  return /mac|iphone|ipad|ipod/i.test(platform);
+}
+
+export function getCommandShortcutLabel(): string {
+  return isMacPlatform() ? '⌘K' : 'Ctrl+K';
+}
 
 const SEGMENT_LABELS: Record<string, string> = {
   catalog: 'Catalog',
@@ -39,6 +55,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   defectdojo: 'DefectDojo',
   vault: 'Vault',
   grafana: 'Grafana',
+  jira: 'Jira',
   connections: 'Connections',
   toolbox: 'Dev Toolbox',
   settings: 'Settings',
@@ -52,12 +69,10 @@ function buildBreadcrumbs(
   search: string,
 ): Array<{ label: string; to?: string }> {
   if (pathname === '/' || !pathname) {
-    return [{ label: 'Workspace' }, { label: 'Home' }];
+    return [{ label: 'Home' }];
   }
   const parts = pathname.split('/').filter(Boolean);
-  const crumbs: Array<{ label: string; to?: string }> = [
-    { label: 'Workspace', to: '/' },
-  ];
+  const crumbs: Array<{ label: string; to?: string }> = [];
 
   // Special handling for /catalog/:namespace/:kind/:name(/...)
   if (parts[0] === 'catalog' && parts.length >= 4) {
@@ -106,22 +121,10 @@ const WorkspaceTopBar = () => {
   const apiHolder = useApiHolder();
   const appThemeApi = apiHolder.get(appThemeApiRef);
   const identityApi = apiHolder.get(identityApiRef);
-  const configApi = apiHolder.get(configApiRef);
 
-  const defaultEnv = (
-    configApi?.getOptionalString('portal.defaultEnvironment') ?? 'uat'
-  ).toUpperCase();
-
-  const [activeThemeId, setActiveThemeId] = useState<string | undefined>(() =>
-    appThemeApi?.getActiveThemeId(),
-  );
+  const isDark = useIsDarkTheme();
+  const shortcutLabel = useMemo(() => getCommandShortcutLabel(), []);
   const [userLabel, setUserLabel] = useState<string>('Operator');
-
-  useEffect(() => {
-    if (!appThemeApi) return undefined;
-    const sub = appThemeApi.activeThemeId$().subscribe(setActiveThemeId);
-    return () => sub.unsubscribe();
-  }, [appThemeApi]);
 
   useEffect(() => {
     if (!identityApi) return undefined;
@@ -142,7 +145,6 @@ const WorkspaceTopBar = () => {
     };
   }, [identityApi]);
 
-  const isDark = Boolean(activeThemeId?.includes('dark'));
   const toggleTheme = () => {
     if (!appThemeApi) return;
     appThemeApi.setActiveThemeId(
@@ -170,7 +172,6 @@ const WorkspaceTopBar = () => {
             onClick={toggleCollapsed}
           />
         </Tooltip>
-        <NavbarDivider />
         <nav
           aria-label="Breadcrumb"
           style={{
@@ -222,36 +223,19 @@ const WorkspaceTopBar = () => {
         </nav>
       </NavbarGroup>
 
-      <NavbarGroup align={Alignment.END} style={{ gap: 6 }}>
-        <Button
-          variant="outlined"
-          size="small"
-          icon="search"
+      <NavbarGroup align={Alignment.END}>
+        <button
+          type="button"
+          className="idp-topbar-search"
           onClick={() => setOmnibarOpen(true)}
-          aria-label="Open command omnibar"
-          style={{
-            minWidth: 210,
-            justifyContent: 'space-between',
-            color: 'var(--idp-fg-secondary)',
-            fontWeight: 400,
-          }}
-          endIcon={
-            <Tag minimal className="idp-mono" style={{ fontSize: 10 }}>
-              ⌘K
-            </Tag>
-          }
+          aria-label={`Open command omnibar (${shortcutLabel})`}
         >
-          Search entities & pages...
-        </Button>
-
-        <Tag
-          minimal
-          intent="primary"
-          icon="shield"
-          title="Non-production operational boundary enforced"
-        >
-          ENV: {defaultEnv}
-        </Tag>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Icon icon="search" size={12} />
+            <span>Search...</span>
+          </span>
+          <kbd className="idp-kbd">{shortcutLabel}</kbd>
+        </button>
 
         <Tooltip
           content={isDark ? 'Switch to Light theme' : 'Switch to Dark theme'}
@@ -319,7 +303,10 @@ export const BlueprintWorkspaceShell = ({
         {nav}
         <div className="idp-main">
           <WorkspaceTopBar />
-          <div className="idp-canvas">{content}</div>
+          <div className="idp-canvas">
+            <LoadingDiagnosticsBanner />
+            {content}
+          </div>
         </div>
         <OmnibarSearch />
       </div>

@@ -36,7 +36,9 @@ import {
   ArchSystemRecord,
   AuditEventRecord,
   DiscoveredPermissionDescriptor,
+  formatUnknownErrorLog,
   GovernanceSummaryStats,
+  LOADING_DEADLINE_MS,
   LegacyMigrationSummary,
   OrgMemberRole,
   OrgMembershipRecord,
@@ -47,6 +49,7 @@ import {
   OwnershipRuleRecord,
   RbacPolicyEffect,
   RbacRoleRecord,
+  withLoadingDeadline,
 } from '@internal/shared-types';
 import { orgGovernanceApiRef, RbacMatrixSnapshot } from './api';
 
@@ -110,6 +113,7 @@ export const OrgGovernancePage = () => {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorLog, setErrorLog] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [summary, setSummary] = useState<GovernanceSummaryStats | null>(null);
@@ -195,8 +199,10 @@ export const OrgGovernancePage = () => {
     useState<AuditEventRecord | null>(null);
 
   const loadAll = useCallback(async () => {
+    const startedAt = Date.now();
     setLoading(true);
     setError(null);
+    setErrorLog(null);
     try {
       const [
         sumRes,
@@ -210,23 +216,29 @@ export const OrgGovernancePage = () => {
         auditRes,
         migRes,
         catRes,
-      ] = await Promise.all([
-        governanceApi.getSummary(),
-        governanceApi.listOrgUnits(),
-        governanceApi.listOrgUsers(),
-        governanceApi.listMemberships(),
-        governanceApi.listDomains(),
-        governanceApi.listSystems(),
-        governanceApi.listOwnershipRules(),
-        governanceApi.getRbacMatrix(),
-        governanceApi.listAuditEvents({ limit: 150 }),
-        governanceApi
-          .listMigrationRuns()
-          .catch(() => [] as LegacyMigrationSummary[]),
-        catalogApi
-          .getEntities({ filter: { kind: 'Component' } })
-          .catch(() => ({ items: [] as Entity[] })),
-      ]);
+      ] = await withLoadingDeadline(
+        Promise.all([
+          governanceApi.getSummary(),
+          governanceApi.listOrgUnits(),
+          governanceApi.listOrgUsers(),
+          governanceApi.listMemberships(),
+          governanceApi.listDomains(),
+          governanceApi.listSystems(),
+          governanceApi.listOwnershipRules(),
+          governanceApi.getRbacMatrix(),
+          governanceApi.listAuditEvents({ limit: 150 }),
+          governanceApi
+            .listMigrationRuns()
+            .catch(() => [] as LegacyMigrationSummary[]),
+          catalogApi
+            .getEntities({ filter: { kind: 'Component' } })
+            .catch(() => ({ items: [] as Entity[] })),
+        ]),
+        {
+          label: 'Governance & RBAC · Load Control Plane',
+          deadlineMs: LOADING_DEADLINE_MS,
+        },
+      );
 
       setSummary(sumRes);
       setUnits(unitsRes);
@@ -259,24 +271,34 @@ export const OrgGovernancePage = () => {
         ),
       );
 
-      if (unitsRes.length > 0 && !selectedUnitSlug) {
-        const firstSquad =
-          unitsRes.find(u => u.unitType === 'squad') ?? unitsRes[0];
-        setSelectedUnitSlug(firstSquad.slug);
+      if (unitsRes.length > 0) {
+        setSelectedUnitSlug(prev => {
+          if (prev) return prev;
+          const firstSquad =
+            unitsRes.find(u => u.unitType === 'squad') ?? unitsRes[0];
+          return firstSquad.slug;
+        });
       }
 
       if (matrixRes.roles.length > 0) {
-        const activeRole =
-          matrixRes.roles.find(r => r.roleSlug === selectedRoleSlug)
-            ?.roleSlug ?? matrixRes.roles[0].roleSlug;
-        setSelectedRoleSlug(activeRole);
+        setSelectedRoleSlug(prev => {
+          const found = matrixRes.roles.find(r => r.roleSlug === prev);
+          return found ? found.roleSlug : matrixRes.roles[0].roleSlug;
+        });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC · Load Control Plane',
+          elapsedMs: Date.now() - startedAt,
+          deadlineMs: LOADING_DEADLINE_MS,
+        }),
+      );
     } finally {
       setLoading(false);
     }
-  }, [governanceApi, catalogApi, selectedUnitSlug, selectedRoleSlug]);
+  }, [governanceApi, catalogApi]);
 
   useEffect(() => {
     loadAll();
@@ -456,6 +478,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -476,6 +503,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -488,6 +520,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -508,6 +545,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -534,6 +576,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -546,6 +593,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -566,6 +618,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -588,6 +645,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -608,6 +670,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -625,6 +692,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -638,6 +710,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -652,6 +729,11 @@ export const OrgGovernancePage = () => {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Governance & RBAC Action',
+        }),
+      );
     } finally {
       setBusy(false);
     }
@@ -699,9 +781,35 @@ export const OrgGovernancePage = () => {
         <Callout
           intent="danger"
           icon="error"
+          title={error}
           style={{ marginBottom: 10 }}
         >
-          {error}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {errorLog && (
+              <Pre
+                style={{
+                  margin: 0,
+                  maxHeight: 200,
+                  overflow: 'auto',
+                  fontSize: 11.5,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {errorLog}
+              </Pre>
+            )}
+            <div>
+              <Button
+                size="small"
+                variant="outlined"
+                icon="refresh"
+                onClick={() => loadAll()}
+              >
+                Retry
+              </Button>
+            </div>
+          </div>
         </Callout>
       )}
       {notice && (

@@ -13,6 +13,7 @@ import {
   InputGroup,
   Intent,
   NonIdealState,
+  Pre,
   ProgressBar,
   Section,
   SectionCard,
@@ -21,6 +22,11 @@ import {
 } from '@blueprintjs/core';
 import { Entity, stringifyEntityRef } from '@backstage/catalog-model';
 import { useApi } from '@backstage/frontend-plugin-api';
+import {
+  formatUnknownErrorLog,
+  LOADING_DEADLINE_MS,
+  withLoadingDeadline,
+} from '@internal/shared-types';
 import {
   catalogApiRef,
   useStarredEntities,
@@ -77,6 +83,7 @@ export const BlueprintCatalogPage = () => {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorLog, setErrorLog] = useState<string | null>(null);
   const [entities, setEntities] = useState<Entity[]>([]);
 
   const [viewMode, setViewMode] = useState<'list' | 'systems'>(
@@ -100,13 +107,25 @@ export const BlueprintCatalogPage = () => {
   const [previewEntity, setPreviewEntity] = useState<Entity | null>(null);
 
   const loadCatalog = useCallback(async () => {
+    const startedAt = Date.now();
     setLoading(true);
     setError(null);
+    setErrorLog(null);
     try {
-      const res = await catalogApi.getEntities();
+      const res = await withLoadingDeadline(catalogApi.getEntities(), {
+        label: 'Catalog · Load Entities',
+        deadlineMs: LOADING_DEADLINE_MS,
+      });
       setEntities(res.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'Catalog · Load Entities',
+          elapsedMs: Date.now() - startedAt,
+          deadlineMs: LOADING_DEADLINE_MS,
+        }),
+      );
     } finally {
       setLoading(false);
     }
@@ -609,8 +628,38 @@ export const BlueprintCatalogPage = () => {
       {loading && <ProgressBar intent="primary" />}
 
       {error && (
-        <Callout intent="danger" style={{ marginBottom: 12 }}>
-          {error}
+        <Callout
+          intent="danger"
+          icon="error"
+          title={error}
+          style={{ marginBottom: 12 }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {errorLog && (
+              <Pre
+                style={{
+                  margin: 0,
+                  maxHeight: 200,
+                  overflow: 'auto',
+                  fontSize: 11.5,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {errorLog}
+              </Pre>
+            )}
+            <div>
+              <Button
+                size="small"
+                variant="outlined"
+                icon="refresh"
+                onClick={() => loadCatalog()}
+              >
+                Retry
+              </Button>
+            </div>
+          </div>
         </Callout>
       )}
 

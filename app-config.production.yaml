@@ -67,14 +67,6 @@ auth:
 catalog:
   locations:
     - type: file
-      target: ./catalog/org/org.yaml
-      rules:
-        - allow: [Domain, Group, User]
-    - type: file
-      target: ./catalog/examples/entities.yaml
-      rules:
-        - allow: [System, Component, API, Resource]
-    - type: file
       target: ./templates/process-api/template.yaml
       rules:
         - allow: [Template]

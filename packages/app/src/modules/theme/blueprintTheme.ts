@@ -203,9 +203,11 @@ export const blueprintDarkTheme: UnifiedTheme = createUnifiedTheme({
       main: '#4C90F0',
       light: '#8ABBFF',
       dark: '#2D72D2',
+      contrastText: '#101821',
     },
     secondary: {
       main: '#ABB3BF',
+      contrastText: '#101821',
     },
     background: {
       default: '#1C2127',

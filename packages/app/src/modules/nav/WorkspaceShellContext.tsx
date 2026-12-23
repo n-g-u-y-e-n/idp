@@ -48,7 +48,25 @@ export const WorkspaceShellProvider = ({
     }
   });
   const [omnibarOpen, setOmnibarOpen] = useState(false);
-  const [navRoutes, setNavRoutes] = useState<NavRouteDescriptor[]>([]);
+  const [navRoutes, setNavRoutesState] = useState<NavRouteDescriptor[]>([]);
+
+  const setNavRoutes = useCallback((next: NavRouteDescriptor[]) => {
+    setNavRoutesState(prev => {
+      if (
+        prev.length === next.length &&
+        prev.every(
+          (item, i) =>
+            item.id === next[i].id &&
+            item.title === next[i].title &&
+            item.href === next[i].href &&
+            item.section === next[i].section,
+        )
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
 
   const toggleCollapsed = useCallback(() => {
     setCollapsed(prev => {
@@ -71,7 +89,7 @@ export const WorkspaceShellProvider = ({
       navRoutes,
       setNavRoutes,
     }),
-    [collapsed, toggleCollapsed, omnibarOpen, navRoutes],
+    [collapsed, toggleCollapsed, omnibarOpen, navRoutes, setNavRoutes],
   );
 
   return (

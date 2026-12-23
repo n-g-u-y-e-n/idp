@@ -124,7 +124,7 @@ export function applyOwnershipResolutionToEntity(
     nextSpec.contributors = Array.from(contributors);
   }
 
-  // Tier 1: governed (explicit Git catalog-info.yaml or static YAML file)
+  // Tier 1: governed (explicit Git catalog-info.yaml)
   if (!isBrownfieldOrigin) {
     nextAnnotations[IDP_ANNOTATIONS.PROVENANCE] = 'governed';
     nextAnnotations[IDP_ANNOTATIONS.RECONCILIATION_STATUS] = 'matched';

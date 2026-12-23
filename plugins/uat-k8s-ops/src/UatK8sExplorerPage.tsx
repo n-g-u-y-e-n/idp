@@ -10,6 +10,7 @@ import {
   HTMLTable,
   InputGroup,
   Intent,
+  Pre,
   ProgressBar,
   Section,
   SectionCard,
@@ -18,6 +19,11 @@ import {
   Tag,
 } from '@blueprintjs/core';
 import { useApi } from '@backstage/frontend-plugin-api';
+import {
+  formatUnknownErrorLog,
+  LOADING_DEADLINE_MS,
+  withLoadingDeadline,
+} from '@internal/shared-types';
 import {
   UatArgoCdAppItem,
   UatClusterSummary,
@@ -60,6 +66,7 @@ export const UatK8sExplorerPage = () => {
   const [tab, setTab] = useState<K8sTabId>('workloads');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorLog, setErrorLog] = useState<string | null>(null);
 
   const [clusters, setClusters] = useState<UatClusterSummary[]>([]);
   const [workloads, setWorkloads] = useState<UatWorkloadItem[]>([]);
@@ -73,19 +80,34 @@ export const UatK8sExplorerPage = () => {
     useState<UatWorkloadItem | null>(null);
 
   const loadData = useCallback(async () => {
+    const startedAt = Date.now();
     setLoading(true);
     setError(null);
+    setErrorLog(null);
     try {
-      const [c, w, a] = await Promise.all([
-        api.listClusters(),
-        api.listWorkloads(),
-        api.listArgoCdApplications(),
-      ]);
+      const [c, w, a] = await withLoadingDeadline(
+        Promise.all([
+          api.listClusters(),
+          api.listWorkloads(),
+          api.listArgoCdApplications(),
+        ]),
+        {
+          label: 'K8s Explorer · Load Clusters, Workloads & Argo CD',
+          deadlineMs: LOADING_DEADLINE_MS,
+        },
+      );
       setClusters(c);
       setWorkloads(w);
       setArgoApps(a);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'K8s Explorer · Load Clusters, Workloads & Argo CD',
+          elapsedMs: Date.now() - startedAt,
+          deadlineMs: LOADING_DEADLINE_MS,
+        }),
+      );
     } finally {
       setLoading(false);
     }
@@ -206,8 +228,38 @@ export const UatK8sExplorerPage = () => {
 
       {loading && <ProgressBar intent="primary" />}
       {error && (
-        <Callout intent="danger" style={{ marginBottom: 12 }}>
-          {error}
+        <Callout
+          intent="danger"
+          icon="error"
+          title={error}
+          style={{ marginBottom: 12 }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {errorLog && (
+              <Pre
+                style={{
+                  margin: 0,
+                  maxHeight: 200,
+                  overflow: 'auto',
+                  fontSize: 11.5,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {errorLog}
+              </Pre>
+            )}
+            <div>
+              <Button
+                size="small"
+                variant="outlined"
+                icon="refresh"
+                onClick={() => loadData()}
+              >
+                Retry
+              </Button>
+            </div>
+          </div>
         </Callout>
       )}
 

@@ -90,6 +90,14 @@ const STATIC_QUICK_ROUTES: CommandItem[] = [
     icon: 'pulse',
   },
   {
+    id: 'route:jira',
+    title: 'Jira',
+    subtitle: 'Sprint issues, personal worklogs & WireMock local integration',
+    category: 'Tools',
+    href: '/tools/jira',
+    icon: 'projects',
+  },
+  {
     id: 'route:connections',
     title: 'Integration Connections',
     subtitle: 'Personal Jira, GitLab, Jenkins & SonarQube tokens',

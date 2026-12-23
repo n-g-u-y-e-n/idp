@@ -45,5 +45,51 @@ describe('blueprintTheme & BlueprintRootWrapper', () => {
 
     expect(screen.getByText('Workspace Child')).toBeInTheDocument();
     expect(document.body.classList.contains(Classes.DARK)).toBe(true);
+    expect(document.documentElement.classList.contains(Classes.DARK)).toBe(
+      true,
+    );
+  });
+
+  it('syncs bp6-dark in Auto mode when OS prefers-color-scheme is dark', () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: query === '(prefers-color-scheme: dark)',
+      media: query,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    }));
+
+    const mockThemeApi = {
+      getInstalledThemes: () => [
+        { id: 'blueprint-light', title: 'Blueprint Light', variant: 'light' },
+        { id: 'blueprint-dark', title: 'Blueprint Dark', variant: 'dark' },
+      ],
+      getActiveThemeId: () => undefined,
+      activeThemeId$: () => ({
+        subscribe: (fn: (id: string | undefined) => void) => {
+          fn(undefined);
+          return { unsubscribe: jest.fn() };
+        },
+      }),
+      setActiveThemeId: jest.fn(),
+    };
+
+    try {
+      render(
+        <TestApiProvider apis={[[appThemeApiRef, mockThemeApi as any]]}>
+          <BlueprintRootWrapper>
+            <div>Auto Dark Child</div>
+          </BlueprintRootWrapper>
+        </TestApiProvider>,
+      );
+
+      expect(screen.getByText('Auto Dark Child')).toBeInTheDocument();
+      expect(document.body.classList.contains(Classes.DARK)).toBe(true);
+      expect(document.documentElement.getAttribute('data-theme-mode')).toBe(
+        'dark',
+      );
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

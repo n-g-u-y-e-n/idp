@@ -8,11 +8,17 @@ import {
   HTMLTable,
   InputGroup,
   Intent,
+  Pre,
   ProgressBar,
   Switch,
   Tag,
 } from '@blueprintjs/core';
 import { useApi } from '@backstage/frontend-plugin-api';
+import {
+  formatUnknownErrorLog,
+  LOADING_DEADLINE_MS,
+  withLoadingDeadline,
+} from '@internal/shared-types';
 import {
   DefectDojoFinding,
   DefectDojoSummary,
@@ -35,6 +41,7 @@ export const DefectDojoPage = () => {
   const [summary, setSummary] = useState<DefectDojoSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorLog, setErrorLog] = useState<string | null>(null);
 
   const [searchText, setSearchText] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<string>('All');
@@ -42,13 +49,25 @@ export const DefectDojoPage = () => {
   const [overdueOnly, setOverdueOnly] = useState(false);
 
   const loadFindings = useCallback(async () => {
+    const startedAt = Date.now();
     setLoading(true);
     setError(null);
+    setErrorLog(null);
     try {
-      const data = await api.getDefectDojoFindings();
+      const data = await withLoadingDeadline(api.getDefectDojoFindings(), {
+        label: 'DefectDojo · Load Security Findings',
+        deadlineMs: LOADING_DEADLINE_MS,
+      });
       setSummary(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setErrorLog(
+        formatUnknownErrorLog(err, {
+          label: 'DefectDojo · Load Security Findings',
+          elapsedMs: Date.now() - startedAt,
+          deadlineMs: LOADING_DEADLINE_MS,
+        }),
+      );
     } finally {
       setLoading(false);
     }
@@ -189,8 +208,38 @@ export const DefectDojoPage = () => {
 
       {loading && <ProgressBar intent="primary" />}
       {error && (
-        <Callout intent="danger" style={{ marginBottom: 12 }}>
-          {error}
+        <Callout
+          intent="danger"
+          icon="error"
+          title={error}
+          style={{ marginBottom: 12 }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {errorLog && (
+              <Pre
+                style={{
+                  margin: 0,
+                  maxHeight: 200,
+                  overflow: 'auto',
+                  fontSize: 11.5,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {errorLog}
+              </Pre>
+            )}
+            <div>
+              <Button
+                size="small"
+                variant="outlined"
+                icon="refresh"
+                onClick={() => loadFindings()}
+              >
+                Retry
+              </Button>
+            </div>
+          </div>
         </Callout>
       )}
 

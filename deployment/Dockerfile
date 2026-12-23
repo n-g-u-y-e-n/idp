@@ -16,7 +16,6 @@ RUN yarn install --immutable
 
 COPY tsconfig.json backstage.json ./
 COPY packages ./packages
-COPY catalog ./catalog
 COPY templates ./templates
 
 RUN yarn tsc && yarn build:all
@@ -40,7 +39,6 @@ COPY --chown=node:node --from=build /app/packages/backend/dist/bundle.tar.gz ./
 RUN tar xzf bundle.tar.gz && rm bundle.tar.gz
 
 COPY --chown=node:node app-config.yaml app-config.production.yaml ./
-COPY --chown=node:node catalog ./catalog
 COPY --chown=node:node templates ./templates
 
 USER node
