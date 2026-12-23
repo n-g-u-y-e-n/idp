@@ -51,8 +51,9 @@ const STATIC_QUICK_ROUTES: CommandItem[] = [
   },
   {
     id: 'route:squads',
-    title: 'Squad Hub',
-    subtitle: 'Squad hierarchy, leads, owned systems & DORA',
+    title: 'Org & Squads',
+    subtitle:
+      'Ultorg relational matrix: functional divisions, vertical squads, systems & project ownership',
     category: 'Workspace',
     href: '/squads',
     icon: 'people',
@@ -60,7 +61,7 @@ const STATIC_QUICK_ROUTES: CommandItem[] = [
   {
     id: 'route:governance',
     title: 'Platform Governance & RBAC',
-    subtitle: 'Org tree, ownership rules & 2D permission matrix',
+    subtitle: '2D permission matrix, governed K8s clusters, platform settings & audit',
     category: 'Platform',
     href: '/governance',
     icon: 'shield',

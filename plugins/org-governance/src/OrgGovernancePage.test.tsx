@@ -5,7 +5,6 @@ import {
   renderInTestApp,
   TestApiProvider,
 } from '@backstage/frontend-test-utils';
-import { catalogApiRef } from '@backstage/plugin-catalog-react';
 import { AuthorizeResult } from '@backstage/plugin-permission-common';
 import { permissionApiRef } from '@backstage/plugin-permission-react';
 import { OrgGovernanceApi, orgGovernanceApiRef } from './api';
@@ -14,9 +13,10 @@ import { OrgGovernancePage } from './OrgGovernancePage';
 function buildMockGovernanceApi(): jest.Mocked<OrgGovernanceApi> {
   return {
     getSummary: jest.fn().mockResolvedValue({
+      functionalDivisionCount: 5,
       unitCount: 2,
       squadCount: 1,
-      userCount: 1,
+      userCount: 4,
       domainCount: 1,
       systemCount: 1,
       ownershipRuleCount: 1,
@@ -27,81 +27,22 @@ function buildMockGovernanceApi(): jest.Mocked<OrgGovernanceApi> {
       auditEventCount: 1,
       lastMigrationRun: null,
     }),
-    listOrgUnits: jest.fn().mockResolvedValue([
-      {
-        slug: 'digital-banking',
-        unitType: 'division',
-        parentSlug: null,
-        title: 'Digital Banking Division',
-        createdAt: '2026-01-01T00:00:00Z',
-        updatedAt: '2026-01-01T00:00:00Z',
-      },
-      {
-        slug: 'payment-platform',
-        unitType: 'squad',
-        parentSlug: 'digital-banking',
-        title: 'Payment Platform Squad',
-        defaultDomainSlug: 'payments',
-        jiraProjectKey: 'PAY',
-        createdAt: '2026-01-01T00:00:00Z',
-        updatedAt: '2026-01-01T00:00:00Z',
-      },
-    ]),
+    listFunctionalDivisions: jest.fn().mockResolvedValue([]),
+    upsertFunctionalDivision: jest.fn(),
+    deleteFunctionalDivision: jest.fn(),
+    listOrgUnits: jest.fn().mockResolvedValue([]),
     upsertOrgUnit: jest.fn(),
     deleteOrgUnit: jest.fn(),
-    listOrgUsers: jest.fn().mockResolvedValue([
-      {
-        userSlug: 'alice',
-        email: 'alice@example.com',
-        displayName: 'Alice Nguyen',
-        entraOid: 'oid-alice-123',
-        gitlabUsername: 'alice.nguyen',
-        enabled: true,
-        updatedAt: '2026-01-01T00:00:00Z',
-      },
-    ]),
+    listOrgUsers: jest.fn().mockResolvedValue([]),
     upsertOrgUser: jest.fn(),
-    listMemberships: jest.fn().mockResolvedValue([
-      {
-        unitSlug: 'payment-platform',
-        userSlug: 'alice',
-        memberRole: 'squad_lead',
-        createdAt: '2026-01-01T00:00:00Z',
-      },
-    ]),
+    listMemberships: jest.fn().mockResolvedValue([]),
     upsertMembership: jest.fn(),
     deleteMembership: jest.fn(),
-    listDomains: jest.fn().mockResolvedValue([
-      {
-        slug: 'payments',
-        title: 'Payments Domain',
-        updatedAt: '2026-01-01T00:00:00Z',
-      },
-    ]),
+    listDomains: jest.fn().mockResolvedValue([]),
     upsertDomain: jest.fn(),
-    listSystems: jest.fn().mockResolvedValue([
-      {
-        slug: 'core-payments',
-        domainSlug: 'payments',
-        ownerUnitSlug: 'payment-platform',
-        title: 'Core Payments',
-        updatedAt: '2026-01-01T00:00:00Z',
-      },
-    ]),
+    listSystems: jest.fn().mockResolvedValue([]),
     upsertSystem: jest.fn(),
-    listOwnershipRules: jest.fn().mockResolvedValue([
-      {
-        id: 1,
-        matchType: 'gitlab_path_glob',
-        pattern: 'payments/*',
-        ownerUnitSlug: 'payment-platform',
-        systemSlug: 'core-payments',
-        contributorRefs: ['user:default/bob'],
-        priority: 80,
-        createdBy: 'user:default/superadmin',
-        updatedAt: '2026-01-01T00:00:00Z',
-      },
-    ]),
+    listOwnershipRules: jest.fn().mockResolvedValue([]),
     createOwnershipRule: jest.fn(),
     updateOwnershipRule: jest.fn(),
     deleteOwnershipRule: jest.fn(),
@@ -119,7 +60,7 @@ function buildMockGovernanceApi(): jest.Mocked<OrgGovernanceApi> {
       subjects: [
         {
           roleSlug: 'developer',
-          subjectRef: 'group:default/payment-platform',
+          subjectRef: 'group:default/fn-qc',
           createdAt: '2026-01-01T00:00:00Z',
         },
       ],
@@ -170,15 +111,42 @@ function buildMockGovernanceApi(): jest.Mocked<OrgGovernanceApi> {
     ]),
     listMigrationRuns: jest.fn().mockResolvedValue([]),
     runLegacyMigration: jest.fn(),
+    listGovernedK8sClusters: jest.fn().mockResolvedValue([
+      {
+        clusterKey: 'uat-ocp-01',
+        displayName: 'UAT OpenShift 01',
+        apiServer: 'https://api.uat-ocp.internal:6443',
+        authType: 'service_account',
+        defaultNamespace: 'payments-uat',
+        meshNamespaces: ['payments-uat'],
+        contexts: [],
+        metadata: {},
+        skipTlsVerify: false,
+        enabled: true,
+        updatedAt: '2026-12-22T10:00:00Z',
+      },
+    ]),
+    upsertGovernedK8sCluster: jest.fn(),
+    deleteGovernedK8sCluster: jest.fn(),
+    getPlatformSettings: jest.fn().mockResolvedValue({
+      items: [
+        {
+          settingKey: 'gitlab.webhook.secret',
+          value: '[REDACTED]',
+          isSecret: true,
+          updatedAt: '2026-12-22T10:00:00Z',
+        },
+      ],
+      versions: [],
+    }),
+    upsertPlatformSetting: jest.fn(),
+    deletePlatformSetting: jest.fn(),
   };
 }
 
-describe('OrgGovernancePage', () => {
-  it('renders Org & Squads, switches to 2D RBAC Matrix, and saves Owner Squad Only policy', async () => {
+describe('OrgGovernancePage (Focused on RBAC, K8s/Settings, & Audit)', () => {
+  it('renders 2D RBAC Matrix, saves Owner Squad Only policy, and switches to K8s & Platform Settings and Audit tabs', async () => {
     const mockGovApi = buildMockGovernanceApi();
-    const mockCatalogApi = {
-      getEntities: jest.fn().mockResolvedValue({ items: [] }),
-    };
     const mockPermissionApi = {
       authorize: jest
         .fn()
@@ -189,7 +157,6 @@ describe('OrgGovernancePage', () => {
       <TestApiProvider
         apis={[
           [orgGovernanceApiRef, mockGovApi],
-          [catalogApiRef, mockCatalogApi],
           [permissionApiRef, mockPermissionApi],
         ]}
       >
@@ -198,21 +165,10 @@ describe('OrgGovernancePage', () => {
     );
 
     expect(
-      await screen.findByText('Payment Platform Squad'),
-    ).toBeInTheDocument();
-    expect(screen.getAllByText('Alice Nguyen').length).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getByText('1686 comps · 5555 APIs'),
-    ).toBeInTheDocument();
-
-    // Switch to Roles & Permissions Matrix tab
-    await userEvent.click(
-      screen.getByRole('tab', { name: /Roles & Permissions Matrix/i }),
-    );
-
-    expect(
       await screen.findByText('2D Permission Matrix — Developer'),
     ).toBeInTheDocument();
+    expect(screen.getByText('group:default/fn-qc')).toBeInTheDocument();
+    expect(screen.getByText('1686 comps · 5555 APIs')).toBeInTheDocument();
     expect(screen.getByText('jenkins.execute')).toBeInTheDocument();
 
     // Toggle jenkins.execute to Owner Squad Only (conditional_owner) and save
@@ -227,5 +183,19 @@ describe('OrgGovernancePage', () => {
       { permissionName: 'catalog.entity.read', effect: 'allow' },
       { permissionName: 'jenkins.execute', effect: 'conditional_owner' },
     ]);
+
+    // Switch to K8s & Platform Settings tab
+    await userEvent.click(
+      screen.getByRole('tab', { name: /K8s & Platform Settings/i }),
+    );
+    expect(await screen.findByText('UAT OpenShift 01')).toBeInTheDocument();
+    expect(screen.getByText('gitlab.webhook.secret')).toBeInTheDocument();
+    expect(screen.getByText('[REDACTED]')).toBeInTheDocument();
+
+    // Switch to Audit Logs tab
+    await userEvent.click(screen.getByRole('tab', { name: /Audit Logs/i }));
+    expect(
+      await screen.findByText('rbac.policies.replace'),
+    ).toBeInTheDocument();
   });
 });

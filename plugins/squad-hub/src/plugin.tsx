@@ -10,7 +10,7 @@ export const squadHubRouteRef = createRouteRef();
 const squadHubPage = PageBlueprint.make({
   params: {
     path: '/squads',
-    title: 'Squad Hub',
+    title: 'Org & Squads',
     icon: <Icon icon="people" />,
     routeRef: squadHubRouteRef,
     loader: () => import('./SquadHubPage').then(m => <m.SquadHubPage />),

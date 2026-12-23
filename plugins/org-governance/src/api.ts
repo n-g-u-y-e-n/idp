@@ -8,7 +8,10 @@ import {
   ArchSystemRecord,
   AuditEventRecord,
   DiscoveredPermissionDescriptor,
+  FunctionalDivisionRecord,
   GovernanceSummaryStats,
+  GovernedK8sClusterRecord,
+  GovernedK8sContextItem,
   LegacyMigrationSummary,
   OrgMemberRole,
   OrgMembershipRecord,
@@ -17,11 +20,21 @@ import {
   OrgUserRecord,
   OwnershipMatchType,
   OwnershipRuleRecord,
+  PlatformSettingRecord,
+  PlatformSettingVersionRecord,
   RbacPolicyEffect,
   RbacRolePolicyRecord,
   RbacRoleRecord,
   RbacRoleSubjectRecord,
 } from '@internal/shared-types';
+
+export interface UpsertFunctionalDivisionInput {
+  code?: string | null;
+  title: string;
+  description?: string | null;
+  color?: string | null;
+  displayOrder?: number;
+}
 
 export interface UpsertOrgUnitInput {
   unitType: OrgUnitType;
@@ -36,6 +49,7 @@ export interface UpsertOrgUnitInput {
 export interface UpsertOrgUserInput {
   email?: string | null;
   displayName?: string;
+  functionalDivisionSlug?: string | null;
   entraOid?: string | null;
   gitlabUserId?: number | null;
   gitlabUsername?: string | null;
@@ -80,8 +94,37 @@ export interface RbacMatrixSnapshot {
   permissions: DiscoveredPermissionDescriptor[];
 }
 
+export interface UpsertGovernedK8sClusterInput {
+  displayName?: string | null;
+  apiServer: string;
+  authType?: string | null;
+  defaultNamespace?: string | null;
+  caCert?: string | null;
+  credentials?: {
+    token?: string;
+    clientCert?: string;
+    clientKey?: string;
+    kubeconfig?: string;
+  };
+  meshNamespaces?: string[];
+  contexts?: GovernedK8sContextItem[];
+  skipTlsVerify?: boolean;
+  enabled?: boolean;
+}
+
+export interface PlatformSettingsSnapshot {
+  items: PlatformSettingRecord[];
+  versions: PlatformSettingVersionRecord[];
+}
+
 export interface OrgGovernanceApi {
   getSummary(): Promise<GovernanceSummaryStats>;
+  listFunctionalDivisions(): Promise<FunctionalDivisionRecord[]>;
+  upsertFunctionalDivision(
+    slug: string,
+    payload: UpsertFunctionalDivisionInput,
+  ): Promise<FunctionalDivisionRecord>;
+  deleteFunctionalDivision(slug: string): Promise<void>;
   listOrgUnits(): Promise<OrgUnitRecord[]>;
   upsertOrgUnit(slug: string, payload: UpsertOrgUnitInput): Promise<OrgUnitRecord>;
   deleteOrgUnit(slug: string): Promise<void>;
@@ -150,6 +193,18 @@ export interface OrgGovernanceApi {
   }): Promise<AuditEventRecord[]>;
   listMigrationRuns(): Promise<LegacyMigrationSummary[]>;
   runLegacyMigration(force?: boolean): Promise<LegacyMigrationSummary>;
+  listGovernedK8sClusters(): Promise<GovernedK8sClusterRecord[]>;
+  upsertGovernedK8sCluster(
+    clusterKey: string,
+    payload: UpsertGovernedK8sClusterInput,
+  ): Promise<GovernedK8sClusterRecord>;
+  deleteGovernedK8sCluster(clusterKey: string): Promise<void>;
+  getPlatformSettings(): Promise<PlatformSettingsSnapshot>;
+  upsertPlatformSetting(
+    settingKey: string,
+    payload: { value: string; isSecret?: boolean },
+  ): Promise<PlatformSettingRecord>;
+  deletePlatformSetting(settingKey: string): Promise<void>;
 }
 
 export const orgGovernanceApiRef = createApiRef<OrgGovernanceApi>({
@@ -194,6 +249,33 @@ export class OrgGovernanceClient implements OrgGovernanceApi {
 
   getSummary(): Promise<GovernanceSummaryStats> {
     return this.request<GovernanceSummaryStats>('/summary');
+  }
+
+  async listFunctionalDivisions(): Promise<FunctionalDivisionRecord[]> {
+    const res = await this.request<{ items: FunctionalDivisionRecord[] }>(
+      '/org/functional-divisions',
+    );
+    return res.items;
+  }
+
+  upsertFunctionalDivision(
+    slug: string,
+    payload: UpsertFunctionalDivisionInput,
+  ): Promise<FunctionalDivisionRecord> {
+    return this.request<FunctionalDivisionRecord>(
+      `/org/functional-divisions/${encodeURIComponent(slug)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  async deleteFunctionalDivision(slug: string): Promise<void> {
+    await this.request(
+      `/org/functional-divisions/${encodeURIComponent(slug)}`,
+      { method: 'DELETE' },
+    );
   }
 
   async listOrgUnits(): Promise<OrgUnitRecord[]> {
@@ -440,5 +522,56 @@ export class OrgGovernanceClient implements OrgGovernanceApi {
       method: 'POST',
       body: JSON.stringify({ force }),
     });
+  }
+
+  async listGovernedK8sClusters(): Promise<GovernedK8sClusterRecord[]> {
+    const res = await this.request<{ items: GovernedK8sClusterRecord[] }>(
+      '/settings/k8s-clusters',
+    );
+    return res.items;
+  }
+
+  upsertGovernedK8sCluster(
+    clusterKey: string,
+    payload: UpsertGovernedK8sClusterInput,
+  ): Promise<GovernedK8sClusterRecord> {
+    return this.request<GovernedK8sClusterRecord>(
+      `/settings/k8s-clusters/${encodeURIComponent(clusterKey)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  async deleteGovernedK8sCluster(clusterKey: string): Promise<void> {
+    await this.request(
+      `/settings/k8s-clusters/${encodeURIComponent(clusterKey)}`,
+      { method: 'DELETE' },
+    );
+  }
+
+  getPlatformSettings(): Promise<PlatformSettingsSnapshot> {
+    return this.request<PlatformSettingsSnapshot>('/settings/platform');
+  }
+
+  upsertPlatformSetting(
+    settingKey: string,
+    payload: { value: string; isSecret?: boolean },
+  ): Promise<PlatformSettingRecord> {
+    return this.request<PlatformSettingRecord>(
+      `/settings/platform/${encodeURIComponent(settingKey)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  async deletePlatformSetting(settingKey: string): Promise<void> {
+    await this.request(
+      `/settings/platform/${encodeURIComponent(settingKey)}`,
+      { method: 'DELETE' },
+    );
   }
 }

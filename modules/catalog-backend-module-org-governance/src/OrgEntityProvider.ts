@@ -28,6 +28,7 @@ export const ORG_ENTITY_PROVIDER_ID = 'org-governance-control-plane';
 export function buildOrgCatalogEntities(
   snapshot: Pick<
     GovernanceCatalogSnapshot,
+    | 'functionalDivisions'
     | 'units'
     | 'users'
     | 'memberships'
@@ -81,6 +82,51 @@ export function buildOrgCatalogEntities(
       leads.add('tech-leads');
       leadRolesByUser.set(m.userSlug, leads);
     }
+  }
+
+  // Emit functional_divisions as horizontal craft Group entities (fn-<slug>)
+  const usersByFunctionalDivision = new Map<string, string[]>();
+  for (const user of snapshot.users) {
+    if (!user.enabled || !user.functionalDivisionSlug) continue;
+    const divSlug = sanitizeEntityName(user.functionalDivisionSlug);
+    const list = usersByFunctionalDivision.get(divSlug) ?? [];
+    list.push(user.userSlug);
+    usersByFunctionalDivision.set(divSlug, list);
+  }
+
+  for (const div of snapshot.functionalDivisions ?? []) {
+    const fnGroupName = sanitizeEntityName(`fn-${div.slug}`);
+    const divMembers = usersByFunctionalDivision.get(div.slug) ?? [];
+    for (const userSlug of divMembers) {
+      const uSet = unitsByUser.get(userSlug) ?? new Set<string>();
+      uSet.add(fnGroupName);
+      unitsByUser.set(userSlug, uSet);
+    }
+
+    const fnGroup: GroupEntity = {
+      apiVersion: 'backstage.io/v1alpha1',
+      kind: 'Group',
+      metadata: {
+        name: fnGroupName,
+        namespace: DEFAULT_NAMESPACE,
+        title: `${div.code} · ${div.title}`,
+        ...(div.description ? { description: div.description } : {}),
+        annotations: {
+          ...baseAnnotations,
+          [IDP_ANNOTATIONS.ORG_UNIT_TYPE]: 'functional-division',
+          [IDP_ANNOTATIONS.FUNCTIONAL_DIVISION]: div.slug,
+        },
+      },
+      spec: {
+        type: 'functional-division',
+        profile: {
+          displayName: `${div.code} · ${div.title}`,
+        },
+        children: [],
+        members: divMembers,
+      },
+    };
+    entities.push(fnGroup);
   }
 
   // Emit org_units as Group entities
@@ -179,8 +225,17 @@ export function buildOrgCatalogEntities(
     if (user.gitlabUserId !== null && user.gitlabUserId !== undefined) {
       annotations['gitlab.com/user-id'] = String(user.gitlabUserId);
     }
+    if (user.functionalDivisionSlug) {
+      const divSlug = sanitizeEntityName(user.functionalDivisionSlug);
+      annotations[IDP_ANNOTATIONS.FUNCTIONAL_DIVISION] = divSlug;
+    }
 
     const memberOf = new Set<string>(unitsByUser.get(user.userSlug) ?? []);
+    if (user.functionalDivisionSlug) {
+      memberOf.add(
+        sanitizeEntityName(`fn-${user.functionalDivisionSlug}`),
+      );
+    }
     for (const leadGroup of leadRolesByUser.get(user.userSlug) ?? []) {
       memberOf.add(leadGroup);
     }

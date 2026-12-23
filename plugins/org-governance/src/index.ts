@@ -10,7 +10,10 @@ export {
 export type {
   ClaimGovernanceWorkloadInput,
   OrgGovernanceApi,
+  PlatformSettingsSnapshot,
   RbacMatrixSnapshot,
+  UpsertFunctionalDivisionInput,
+  UpsertGovernedK8sClusterInput,
   UpsertOrgUnitInput,
   UpsertOrgUserInput,
   UpsertOwnershipRuleInput,

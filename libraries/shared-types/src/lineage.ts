@@ -95,6 +95,7 @@ export const IDP_ANNOTATIONS = {
   CONTRIBUTORS: 'idp.internal/contributors',
   LEGACY_RAW_NAME: 'idp.internal/legacy-raw-name',
   ORG_UNIT_TYPE: 'idp.internal/org-unit-type',
+  FUNCTIONAL_DIVISION: 'idp.internal/functional-division',
   LEGACY_SECRET_FLAGGED: 'idp.internal/legacy-secret-flagged',
   LATEST_PUSH_BY: 'idp.internal/latest-push-by',
   LATEST_PUSH_AT: 'idp.internal/latest-push-at',

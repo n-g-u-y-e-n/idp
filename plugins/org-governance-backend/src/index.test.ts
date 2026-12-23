@@ -677,4 +677,71 @@ describe('OrgGovernanceStore & LegacyPortalMigrator (Phase 1 Gate)', () => {
       await store.verifyUserCredentials('alice@example.com', 'wrong-pw'),
     ).toBeUndefined();
   });
+
+  it('persists DB-backed functional divisions, binds one primary division per user, and resolves fn-<slug> identity claims', async () => {
+    await store.ensureSchema();
+    const initialDivs = await store.listFunctionalDivisions();
+    expect(initialDivs.map(d => d.code)).toEqual([
+      'SA',
+      'BA',
+      'IT',
+      'QC',
+      'DEVOPS',
+    ]);
+
+    // Admin adds a custom division in DB
+    const secDiv = await store.upsertFunctionalDivision({
+      slug: 'sec',
+      code: 'SEC',
+      title: 'Application Security',
+      displayOrder: 55,
+    });
+    expect(secDiv.code).toBe('SEC');
+
+    // Assign user one primary functional division + two vertical squads
+    await store.upsertOrgUnit({
+      slug: 'payments-squad',
+      unitType: 'squad',
+      title: 'Payments Squad',
+    });
+    await store.upsertOrgUnit({
+      slug: 'cards-squad',
+      unitType: 'squad',
+      title: 'Cards Squad',
+    });
+    const user = await store.upsertOrgUser({
+      userSlug: 'dana',
+      email: 'dana@example.com',
+      displayName: 'Dana Pham',
+      functionalDivisionSlug: 'sec',
+    });
+    expect(user.functionalDivisionSlug).toBe('sec');
+
+    await store.upsertMembership({
+      unitSlug: 'payments-squad',
+      userSlug: 'dana',
+      memberRole: 'contributor',
+    });
+    await store.upsertMembership({
+      unitSlug: 'cards-squad',
+      userSlug: 'dana',
+      memberRole: 'member',
+    });
+
+    const claims = await store.resolveUserIdentityClaims('dana');
+    expect(claims.ownershipEntityRefs).toEqual(
+      expect.arrayContaining([
+        'user:default/dana',
+        'group:default/fn-sec',
+        'group:default/payments-squad',
+        'group:default/cards-squad',
+      ]),
+    );
+
+    // Deleting the functional division clears the user's primary division FK cleanly
+    await store.deleteFunctionalDivision('sec');
+    const updatedUsers = await store.listOrgUsers();
+    const danaAfter = updatedUsers.find(u => u.userSlug === 'dana');
+    expect(danaAfter?.functionalDivisionSlug).toBeNull();
+  });
 });

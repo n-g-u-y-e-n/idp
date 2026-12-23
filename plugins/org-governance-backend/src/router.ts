@@ -89,8 +89,16 @@ const verifyCredentialsSchema = z.object({
   password: z.string().min(1).max(512),
 });
 
+const upsertFunctionalDivisionSchema = z.object({
+  code: z.string().min(1).max(32).nullable().optional(),
+  title: z.string().min(1).max(256),
+  description: z.string().max(2000).nullable().optional(),
+  color: z.string().max(32).nullable().optional(),
+  displayOrder: z.number().int().min(0).max(10000).optional(),
+});
+
 const upsertUnitSchema = z.object({
-  unitType: z.enum(['division', 'department', 'squad']),
+  unitType: z.enum(['division', 'department', 'stream', 'squad']),
   parentSlug: z.string().max(128).nullable().optional(),
   title: z.string().min(1).max(256),
   description: z.string().max(2000).nullable().optional(),
@@ -102,6 +110,7 @@ const upsertUnitSchema = z.object({
 const upsertUserSchema = z.object({
   email: z.string().email().nullable().optional(),
   displayName: z.string().min(1).max(256).optional(),
+  functionalDivisionSlug: z.string().max(128).nullable().optional(),
   entraOid: z.string().max(128).nullable().optional(),
   gitlabUserId: z.number().int().nullable().optional(),
   gitlabUsername: z.string().max(128).nullable().optional(),
@@ -202,6 +211,41 @@ const setRolePoliciesSchema = z.object({
 const singleRolePolicySchema = z.object({
   permissionName: z.string().min(1).max(256),
   effect: z.enum(['allow', 'conditional_owner', 'deny']),
+});
+
+const upsertK8sClusterSchema = z.object({
+  displayName: z.string().min(1).max(256).nullable().optional(),
+  apiServer: z.string().min(1).max(1024),
+  authType: z.string().max(64).nullable().optional(),
+  defaultNamespace: z.string().max(128).nullable().optional(),
+  caCert: z.string().max(16384).nullable().optional(),
+  credentials: z
+    .object({
+      token: z.string().max(16384).optional(),
+      clientCert: z.string().max(16384).optional(),
+      clientKey: z.string().max(16384).optional(),
+      kubeconfig: z.string().max(65536).optional(),
+    })
+    .optional(),
+  meshNamespaces: z.array(z.string().max(128)).optional(),
+  contexts: z
+    .array(
+      z.object({
+        contextName: z.string().min(1).max(128),
+        namespace: z.string().max(128).nullable().optional(),
+        kubeUser: z.string().max(128).nullable().optional(),
+        isDefault: z.boolean(),
+        enabled: z.boolean(),
+      }),
+    )
+    .optional(),
+  skipTlsVerify: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+});
+
+const upsertPlatformSettingSchema = z.object({
+  value: z.string().max(32768),
+  isSecret: z.boolean().optional(),
 });
 
 const BASELINE_PERMISSIONS: readonly DiscoveredPermissionDescriptor[] = [
@@ -801,6 +845,58 @@ export async function createOrgGovernanceRouter(
     res.json(await store.getSummaryStats());
   });
 
+  router.get('/org/functional-divisions', async (req, res) => {
+    await requirePerm(req, orgGovernanceReadPermission, true);
+    res.json({ items: await store.listFunctionalDivisions() });
+  });
+
+  router.put('/org/functional-divisions/:slug', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceOrgWritePermission);
+    const parsed = upsertFunctionalDivisionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new InputError(
+        `Invalid functional division: ${parsed.error.message}`,
+      );
+    }
+    const saved = await store.upsertFunctionalDivision({
+      slug: req.params.slug,
+      ...parsed.data,
+    });
+    await notifyCatalogDelta(
+      'functional-division-upsert',
+      `group:default/fn-${saved.slug}`,
+    );
+    await audit.emit({
+      actor,
+      action: 'org.functional_division.upsert',
+      resourceType: 'functional-division',
+      resourceId: saved.slug,
+      environment: 'uat',
+      result: 'SUCCESS',
+      metadata: { code: saved.code, displayOrder: saved.displayOrder },
+    });
+    res.json(saved);
+  });
+
+  router.delete('/org/functional-divisions/:slug', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceOrgWritePermission);
+    const slug = sanitizeEntityName(req.params.slug);
+    await store.deleteFunctionalDivision(slug);
+    await notifyCatalogDelta(
+      'functional-division-delete',
+      `group:default/fn-${slug}`,
+    );
+    await audit.emit({
+      actor,
+      action: 'org.functional_division.delete',
+      resourceType: 'functional-division',
+      resourceId: slug,
+      environment: 'uat',
+      result: 'SUCCESS',
+    });
+    res.json({ deleted: true, slug });
+  });
+
   router.get('/org/units', async (req, res) => {
     await requirePerm(req, orgGovernanceReadPermission, true);
     res.json({ items: await store.listOrgUnits() });
@@ -871,6 +967,7 @@ export async function createOrgGovernanceRouter(
       metadata: {
         enabled: saved.enabled,
         gitlabUsername: saved.gitlabUsername,
+        functionalDivisionSlug: saved.functionalDivisionSlug,
       },
     });
     res.json(saved);
@@ -1359,6 +1456,116 @@ export async function createOrgGovernanceRouter(
   router.get('/migration/runs', async (req, res) => {
     await requirePerm(req, orgGovernanceReadPermission, true);
     res.json({ items: await store.listMigrationRuns() });
+  });
+
+  // --- Governed Non-Prod K8s Clusters & Platform Settings (Secrets Redacted) ---
+
+  router.get('/settings/k8s-clusters', async (req, res) => {
+    await requirePerm(req, orgGovernanceRbacReadPermission, true);
+    res.json({ items: await store.listGovernedK8sClustersRedacted() });
+  });
+
+  router.put('/settings/k8s-clusters/:clusterKey', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceRbacWritePermission);
+    const parsed = upsertK8sClusterSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new InputError(`Invalid K8s cluster payload: ${parsed.error.message}`);
+    }
+    const clusterKey = sanitizeEntityName(req.params.clusterKey);
+    const saved = await store.upsertGovernedK8sCluster({
+      clusterKey,
+      ...parsed.data,
+    });
+    await audit.emit({
+      actor,
+      action: 'platform.k8s_cluster.upsert',
+      resourceType: 'k8s-cluster',
+      resourceId: saved.clusterKey,
+      environment: 'uat',
+      result: 'SUCCESS',
+      metadata: {
+        apiServer: saved.apiServer,
+        authType: saved.authType,
+        enabled: saved.enabled,
+        credentialsUpdated: Boolean(parsed.data.credentials),
+      },
+    });
+    res.json(saved);
+  });
+
+  router.delete('/settings/k8s-clusters/:clusterKey', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceRbacWritePermission);
+    const clusterKey = req.params.clusterKey.trim();
+    await store.deleteGovernedK8sCluster(clusterKey);
+    await audit.emit({
+      actor,
+      action: 'platform.k8s_cluster.delete',
+      resourceType: 'k8s-cluster',
+      resourceId: clusterKey,
+      environment: 'uat',
+      result: 'SUCCESS',
+    });
+    res.json({ deleted: true, clusterKey });
+  });
+
+  router.get('/settings/platform', async (req, res) => {
+    await requirePerm(req, orgGovernanceRbacReadPermission, true);
+    const [items, versions] = await Promise.all([
+      store.listPlatformSettingsRedacted(),
+      store.listPlatformSettingVersions(),
+    ]);
+    res.json({ items, versions });
+  });
+
+  router.put('/settings/platform/:settingKey', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceRbacWritePermission);
+    const parsed = upsertPlatformSettingSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new InputError(
+        `Invalid platform setting payload: ${parsed.error.message}`,
+      );
+    }
+    const settingKey = req.params.settingKey.trim();
+    if (!settingKey) {
+      throw new InputError('settingKey is required');
+    }
+    await store.upsertPlatformSetting({
+      settingKey,
+      value: parsed.data.value,
+      isSecret: parsed.data.isSecret,
+    });
+    const allRedacted = await store.listPlatformSettingsRedacted();
+    const saved = allRedacted.find(item => item.settingKey === settingKey) ?? {
+      settingKey,
+      value: parsed.data.isSecret ? '[REDACTED]' : parsed.data.value,
+      isSecret: Boolean(parsed.data.isSecret),
+      updatedAt: new Date().toISOString(),
+    };
+    await audit.emit({
+      actor,
+      action: 'platform.setting.upsert',
+      resourceType: 'platform-setting',
+      resourceId: settingKey,
+      environment: 'uat',
+      result: 'SUCCESS',
+      metadata: { isSecret: saved.isSecret },
+    });
+    res.json(saved);
+  });
+
+  router.delete('/settings/platform/:settingKey', async (req, res) => {
+    const { actor } = await requirePerm(req, orgGovernanceRbacWritePermission);
+    const settingKey = req.params.settingKey.trim();
+    await store.deletePlatformSetting(settingKey);
+    await audit.emit({
+      actor,
+      action: 'platform.setting.delete',
+      resourceType: 'platform-setting',
+      resourceId: settingKey,
+      environment: 'uat',
+      result: 'SUCCESS',
+    });
+    res.json({ deleted: true, settingKey });
   });
 
   router.post('/migration/run', async (req, res) => {

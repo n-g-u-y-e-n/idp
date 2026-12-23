@@ -47,7 +47,7 @@ export function getCommandShortcutLabel(): string {
 const SEGMENT_LABELS: Record<string, string> = {
   catalog: 'Catalog',
   'api-docs': 'API Hub',
-  squads: 'Squad Hub',
+  squads: 'Org & Squads',
   governance: 'Governance & RBAC',
   'k8s-explorer': 'K8s & Argo CD',
   operations: 'Operations Hub',

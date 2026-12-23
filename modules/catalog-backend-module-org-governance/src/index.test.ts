@@ -13,6 +13,15 @@ import {
 describe('catalogModuleOrgGovernance (Phase 1 Gate)', () => {
   it('projects Group hierarchy, User Entra/GitLab annotations, Domains, and Systems', () => {
     const entities = buildOrgCatalogEntities({
+      functionalDivisions: [
+        {
+          slug: 'sa',
+          code: 'SA',
+          title: 'Solution Architecture',
+          displayOrder: 10,
+          updatedAt: '2026-12-01T00:00:00Z',
+        },
+      ],
       units: [
         {
           slug: 'it-division',
@@ -38,6 +47,7 @@ describe('catalogModuleOrgGovernance (Phase 1 Gate)', () => {
           userSlug: 'alice',
           email: 'alice@example.com',
           displayName: 'Alice',
+          functionalDivisionSlug: 'sa',
           entraOid: 'oid-123',
           gitlabUserId: 42,
           gitlabUsername: 'alice_gl',
@@ -94,7 +104,17 @@ describe('catalogModuleOrgGovernance (Phase 1 Gate)', () => {
       'microsoft.com/user-id': 'oid-123',
       'gitlab.com/user-login': 'alice_gl',
       'gitlab.com/user-id': '42',
+      [IDP_ANNOTATIONS.FUNCTIONAL_DIVISION]: 'sa',
     });
+    expect((user?.spec as any).memberOf).toEqual(
+      expect.arrayContaining(['payments-squad', 'fn-sa']),
+    );
+
+    const fnGroup = entities.find(
+      e => e.kind === 'Group' && e.metadata.name === 'fn-sa',
+    );
+    expect((fnGroup?.spec as any).type).toBe('functional-division');
+    expect((fnGroup?.spec as any).members).toEqual(['alice']);
 
     const div = entities.find(
       e => e.kind === 'Group' && e.metadata.name === 'it-division',

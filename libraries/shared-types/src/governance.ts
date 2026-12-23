@@ -1,4 +1,4 @@
-export type OrgUnitType = 'division' | 'department' | 'squad';
+export type OrgUnitType = 'division' | 'department' | 'stream' | 'squad';
 
 export type OrgMemberRole =
   | 'member'
@@ -32,10 +32,21 @@ export interface OrgUnitRecord {
   updatedAt: string;
 }
 
+export interface FunctionalDivisionRecord {
+  slug: string;
+  code: string;
+  title: string;
+  description?: string | null;
+  color?: string | null;
+  displayOrder: number;
+  updatedAt: string;
+}
+
 export interface OrgUserRecord {
   userSlug: string;
   email?: string | null;
   displayName: string;
+  functionalDivisionSlug?: string | null;
   hasPassword?: boolean;
   entraOid?: string | null;
   gitlabUserId?: number | null;
@@ -252,6 +263,7 @@ export interface JitSignInResponse {
 }
 
 export interface GovernanceCatalogSnapshot {
+  functionalDivisions?: FunctionalDivisionRecord[];
   units: OrgUnitRecord[];
   users: OrgUserRecord[];
   memberships: OrgMembershipRecord[];
@@ -276,6 +288,7 @@ export interface LegacyMigrationSummary {
 }
 
 export interface GovernanceSummaryStats {
+  functionalDivisionCount?: number;
   unitCount: number;
   squadCount: number;
   userCount: number;

@@ -18,6 +18,8 @@
     "@backstage/core-components": "^0.18.17",
     "@backstage/frontend-plugin-api": "^1.1.0",
     "@backstage/plugin-catalog-react": "^4.1.0",
+    "@backstage/plugin-permission-common": "^0.9.14",
+    "@backstage/plugin-permission-react": "^0.5.8",
     "@blueprintjs/core": "^6.0.0",
     "@blueprintjs/icons": "^6.0.0",
     "@internal/plugin-ops-integrations": "0.1.0",

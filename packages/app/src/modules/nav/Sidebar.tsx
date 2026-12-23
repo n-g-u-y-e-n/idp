@@ -75,7 +75,7 @@ function resolveNavLabel(item: NavContentNavItem): string {
   if (id === 'page:scaffolder') return 'Create';
   if (id === 'page:techdocs') return 'Docs';
   if (id === 'page:org-governance') return 'Governance & RBAC';
-  if (id === 'page:squad-hub') return 'Squads';
+  if (id === 'page:squad-hub') return 'Org & Squads';
   if (id === 'page:uat-k8s-ops') return 'K8s Explorer';
   if (id === 'page:ops-integrations') return 'Operations';
   return item.title;

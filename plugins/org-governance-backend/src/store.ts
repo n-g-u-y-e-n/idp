@@ -9,6 +9,7 @@ import {
   BrownfieldComponentRecord,
   BrownfieldResourceRecord,
   DecryptedGovernedK8sCluster,
+  FunctionalDivisionRecord,
   GovernanceCatalogSnapshot,
   GovernanceSummaryStats,
   GovernedK8sClusterRecord,
@@ -57,6 +58,51 @@ export interface BuiltInRoleSeed {
   defaultSubjects?: string[];
   policies: Array<{ permissionName: string; effect: RbacPolicyEffect }>;
 }
+
+export const DEFAULT_FUNCTIONAL_DIVISIONS: ReadonlyArray<
+  Omit<FunctionalDivisionRecord, 'updatedAt'>
+> = [
+  {
+    slug: 'sa',
+    code: 'SA',
+    title: 'Solution Architecture',
+    description: 'Solution & enterprise architects aligned across delivery squads',
+    color: 'purple',
+    displayOrder: 10,
+  },
+  {
+    slug: 'ba',
+    code: 'BA',
+    title: 'Business Analysis',
+    description: 'Product & business analysts defining domain specifications',
+    color: 'gold',
+    displayOrder: 20,
+  },
+  {
+    slug: 'it',
+    code: 'IT',
+    title: 'Software Engineering (IT)',
+    description: 'Backend, frontend, mobile, and integration software engineers',
+    color: 'blue',
+    displayOrder: 30,
+  },
+  {
+    slug: 'qc',
+    code: 'QC',
+    title: 'Quality Control & Assurance',
+    description: 'Test automation, functional QA, and release verification',
+    color: 'green',
+    displayOrder: 40,
+  },
+  {
+    slug: 'devops',
+    code: 'DEVOPS',
+    title: 'Platform & DevOps',
+    description: 'Platform engineering, CI/CD, Kubernetes, and SRE specialists',
+    color: 'orange',
+    displayOrder: 50,
+  },
+];
 
 export const BUILT_IN_ROLES: readonly BuiltInRoleSeed[] = [
   {
@@ -338,11 +384,36 @@ export class OrgGovernanceStore {
       });
     }
 
+    if (!(await this.db.schema.hasTable('functional_divisions'))) {
+      await this.db.schema.createTable('functional_divisions', table => {
+        table.string('slug', 128).primary();
+        table.string('code', 32).notNullable();
+        table.string('title', 256).notNullable();
+        table.text('description').nullable();
+        table.string('color', 32).nullable();
+        table.integer('display_order').notNullable().defaultTo(100);
+        table.timestamp('updated_at').notNullable();
+      });
+      const seedNow = new Date();
+      for (const div of DEFAULT_FUNCTIONAL_DIVISIONS) {
+        await this.db('functional_divisions').insert({
+          slug: div.slug,
+          code: div.code,
+          title: div.title,
+          description: div.description ?? null,
+          color: div.color ?? null,
+          display_order: div.displayOrder,
+          updated_at: seedNow,
+        });
+      }
+    }
+
     if (!(await this.db.schema.hasTable('org_users'))) {
       await this.db.schema.createTable('org_users', table => {
         table.string('user_slug', 128).primary();
         table.string('email', 256).nullable().unique();
         table.string('display_name', 256).notNullable();
+        table.string('functional_division_slug', 128).nullable().index();
         table.text('password_hash').nullable();
         table.string('entra_oid', 128).nullable().unique();
         table.bigInteger('gitlab_user_id').nullable();
@@ -353,6 +424,12 @@ export class OrgGovernanceStore {
         table.timestamp('first_login_at').nullable();
         table.timestamp('last_login_at').nullable();
         table.timestamp('updated_at').notNullable();
+      });
+    } else if (
+      !(await this.db.schema.hasColumn('org_users', 'functional_division_slug'))
+    ) {
+      await this.db.schema.alterTable('org_users', table => {
+        table.string('functional_division_slug', 128).nullable().index();
       });
     }
 
@@ -644,6 +721,89 @@ export class OrgGovernanceStore {
     }
   }
 
+  // --- Functional Divisions (Horizontal Craft Axis) ---
+
+  async listFunctionalDivisions(): Promise<FunctionalDivisionRecord[]> {
+    await this.ensureSchema();
+    const rows = await this.db('functional_divisions')
+      .select('*')
+      .orderBy(['display_order', 'slug']);
+    return rows.map(r => ({
+      slug: r.slug,
+      code: r.code,
+      title: r.title,
+      description: r.description ?? null,
+      color: r.color ?? null,
+      displayOrder: Number(r.display_order ?? 100),
+      updatedAt: toIsoString(r.updated_at),
+    }));
+  }
+
+  async upsertFunctionalDivision(input: {
+    slug: string;
+    code?: string | null;
+    title: string;
+    description?: string | null;
+    color?: string | null;
+    displayOrder?: number;
+  }): Promise<FunctionalDivisionRecord> {
+    await this.ensureSchema();
+    const slug = normalizeSlug(input.slug || input.code || input.title);
+    const existing = await this.db('functional_divisions')
+      .where({ slug })
+      .first();
+    const now = new Date();
+    const code = (
+      input.code?.trim() ||
+      existing?.code ||
+      slug.toUpperCase()
+    )
+      .toUpperCase()
+      .slice(0, 32);
+    let resolvedDisplayOrder = 100;
+    if (input.displayOrder !== undefined) {
+      resolvedDisplayOrder = Number(input.displayOrder);
+    } else if (existing?.display_order !== undefined) {
+      resolvedDisplayOrder = Number(existing.display_order);
+    }
+
+    const payload = {
+      code,
+      title: input.title.trim() || existing?.title || code,
+      description:
+        input.description !== undefined
+          ? input.description
+          : existing?.description ?? null,
+      color: input.color !== undefined ? input.color : existing?.color ?? null,
+      display_order: resolvedDisplayOrder,
+      updated_at: now,
+    };
+
+    if (existing) {
+      await this.db('functional_divisions').where({ slug }).update(payload);
+    } else {
+      await this.db('functional_divisions').insert({ slug, ...payload });
+    }
+    return {
+      slug,
+      code: payload.code,
+      title: payload.title,
+      description: payload.description,
+      color: payload.color,
+      displayOrder: payload.display_order,
+      updatedAt: now.toISOString(),
+    };
+  }
+
+  async deleteFunctionalDivision(slug: string): Promise<void> {
+    await this.ensureSchema();
+    const norm = normalizeSlug(slug);
+    await this.db('org_users')
+      .where({ functional_division_slug: norm })
+      .update({ functional_division_slug: null, updated_at: new Date() });
+    await this.db('functional_divisions').where({ slug: norm }).delete();
+  }
+
   // --- Org Units ---
 
   async listOrgUnits(): Promise<OrgUnitRecord[]> {
@@ -737,6 +897,7 @@ export class OrgGovernanceStore {
       userSlug: r.user_slug,
       email: r.email ?? null,
       displayName: r.display_name,
+      functionalDivisionSlug: r.functional_division_slug ?? null,
       hasPassword: Boolean(r.password_hash),
       entraOid: r.entra_oid ?? null,
       gitlabUserId:
@@ -763,6 +924,7 @@ export class OrgGovernanceStore {
     userSlug: string;
     email?: string | null;
     displayName?: string | null;
+    functionalDivisionSlug?: string | null;
     passwordHash?: string | null;
     entraOid?: string | null;
     gitlabUserId?: number | null;
@@ -814,10 +976,18 @@ export class OrgGovernanceStore {
       }
     }
 
+    const normalizedFunctionalDivision =
+      input.functionalDivisionSlug !== undefined
+        ? input.functionalDivisionSlug && input.functionalDivisionSlug.trim()
+          ? normalizeSlug(input.functionalDivisionSlug)
+          : null
+        : existing?.functional_division_slug ?? null;
+
     const payload = {
       email: safeEmail,
       display_name:
         input.displayName?.trim() || existing?.display_name || targetSlug,
+      functional_division_slug: normalizedFunctionalDivision,
       password_hash:
         input.passwordHash !== undefined
           ? input.passwordHash
@@ -938,13 +1108,23 @@ export class OrgGovernanceStore {
     const userRef = `user:default/${slug}`;
     const refs = new Set<string>([userRef, 'group:default/idp-developers']);
 
-    const [units, memberships, roleSubjects] = await Promise.all([
+    const [units, userRow, memberships, roleSubjects] = await Promise.all([
       this.db('org_units').select('slug', 'parent_slug'),
+      this.db('org_users')
+        .where({ user_slug: slug })
+        .select('functional_division_slug')
+        .first(),
       this.db('org_memberships')
         .where({ user_slug: slug })
         .select('unit_slug', 'member_role'),
       this.db('rbac_role_subjects').select('role_slug', 'subject_ref'),
     ]);
+
+    if (userRow?.functional_division_slug) {
+      refs.add(
+        `group:default/fn-${normalizeSlug(userRow.functional_division_slug)}`,
+      );
+    }
 
     const parentBySlug = new Map<string, string | null>();
     for (const u of units) {
@@ -1682,27 +1862,63 @@ export class OrgGovernanceStore {
     await this.ensureSchema();
     const clusterKey = input.clusterKey.trim();
     const now = new Date();
-    const encryptedCredentials = this.cipher.encrypt(
-      JSON.stringify(input.credentials ?? {}),
-    );
-    const payload = {
-      display_name: input.displayName?.trim() || clusterKey,
-      api_server: input.apiServer.trim(),
-      auth_type: input.authType?.trim() || 'service_account',
-      default_namespace: input.defaultNamespace?.trim() || null,
-      encrypted_credentials: encryptedCredentials,
-      ca_cert: input.caCert ?? null,
-      mesh_namespaces: JSON.stringify(input.meshNamespaces ?? []),
-      contexts: JSON.stringify(input.contexts ?? []),
-      metadata: JSON.stringify(input.metadata ?? {}),
-      skip_tls_verify: Boolean(input.skipTlsVerify),
-      enabled: input.enabled ?? true,
-      updated_at: now,
-    };
-
     const existing = await this.db('governed_k8s_clusters')
       .where({ cluster_key: clusterKey })
       .first();
+    const encryptedCredentials =
+      input.credentials !== undefined
+        ? this.cipher.encrypt(JSON.stringify(input.credentials))
+        : existing?.encrypted_credentials ??
+          this.cipher.encrypt(JSON.stringify({}));
+    const nextMeshNamespaces =
+      input.meshNamespaces !== undefined
+        ? input.meshNamespaces
+        : existing
+          ? parseJsonArray<string>(existing.mesh_namespaces)
+          : [];
+    const nextContexts =
+      input.contexts !== undefined
+        ? input.contexts
+        : existing
+          ? parseJsonArray<GovernedK8sContextItem>(existing.contexts)
+          : [];
+    const nextMetadata =
+      input.metadata !== undefined
+        ? input.metadata
+        : existing
+          ? parseJsonRecord(existing.metadata)
+          : {};
+    let resolvedClusterEnabled = true;
+    if (input.enabled !== undefined) {
+      resolvedClusterEnabled = input.enabled;
+    } else if (existing) {
+      resolvedClusterEnabled = Boolean(existing.enabled);
+    }
+
+    const payload = {
+      display_name:
+        input.displayName?.trim() || existing?.display_name || clusterKey,
+      api_server: input.apiServer.trim(),
+      auth_type:
+        input.authType?.trim() || existing?.auth_type || 'service_account',
+      default_namespace:
+        input.defaultNamespace !== undefined
+          ? input.defaultNamespace?.trim() || null
+          : existing?.default_namespace ?? null,
+      encrypted_credentials: encryptedCredentials,
+      ca_cert:
+        input.caCert !== undefined ? input.caCert : existing?.ca_cert ?? null,
+      mesh_namespaces: JSON.stringify(nextMeshNamespaces),
+      contexts: JSON.stringify(nextContexts),
+      metadata: JSON.stringify(nextMetadata),
+      skip_tls_verify:
+        input.skipTlsVerify !== undefined
+          ? Boolean(input.skipTlsVerify)
+          : Boolean(existing?.skip_tls_verify),
+      enabled: resolvedClusterEnabled,
+      updated_at: now,
+    };
+
     if (existing) {
       await this.db('governed_k8s_clusters')
         .where({ cluster_key: clusterKey })
@@ -1721,13 +1937,41 @@ export class OrgGovernanceStore {
       authType: payload.auth_type,
       defaultNamespace: payload.default_namespace,
       caCert: payload.ca_cert,
-      meshNamespaces: input.meshNamespaces ?? [],
-      contexts: input.contexts ?? [],
-      metadata: input.metadata ?? {},
+      meshNamespaces: nextMeshNamespaces,
+      contexts: nextContexts,
+      metadata: nextMetadata,
       skipTlsVerify: payload.skip_tls_verify,
       enabled: payload.enabled,
       updatedAt: now.toISOString(),
     };
+  }
+
+  async listGovernedK8sClustersRedacted(): Promise<GovernedK8sClusterRecord[]> {
+    await this.ensureSchema();
+    const rows = await this.db('governed_k8s_clusters')
+      .select('*')
+      .orderBy('display_name');
+    return rows.map(r => ({
+      clusterKey: r.cluster_key,
+      displayName: r.display_name,
+      apiServer: r.api_server,
+      authType: r.auth_type,
+      defaultNamespace: r.default_namespace ?? null,
+      caCert: r.ca_cert ?? null,
+      meshNamespaces: parseJsonArray<string>(r.mesh_namespaces),
+      contexts: parseJsonArray<GovernedK8sContextItem>(r.contexts),
+      metadata: parseJsonRecord(r.metadata),
+      skipTlsVerify: Boolean(r.skip_tls_verify),
+      enabled: Boolean(r.enabled),
+      updatedAt: toIsoString(r.updated_at),
+    }));
+  }
+
+  async deleteGovernedK8sCluster(clusterKey: string): Promise<void> {
+    await this.ensureSchema();
+    await this.db('governed_k8s_clusters')
+      .where({ cluster_key: clusterKey.trim() })
+      .delete();
   }
 
   async listGovernedK8sClustersDecrypted(): Promise<
@@ -1801,6 +2045,13 @@ export class OrgGovernanceStore {
         updated_at: now,
       });
     }
+  }
+
+  async deletePlatformSetting(settingKey: string): Promise<void> {
+    await this.ensureSchema();
+    await this.db('platform_settings')
+      .where({ setting_key: settingKey.trim() })
+      .delete();
   }
 
   async listPlatformSettingsRedacted(): Promise<PlatformSettingRecord[]> {
@@ -2165,6 +2416,7 @@ export class OrgGovernanceStore {
 
   async getCatalogSnapshot(): Promise<GovernanceCatalogSnapshot> {
     const [
+      functionalDivisions,
       units,
       users,
       memberships,
@@ -2176,6 +2428,7 @@ export class OrgGovernanceStore {
       apis,
       resources,
     ] = await Promise.all([
+      this.listFunctionalDivisions(),
       this.listOrgUnits(),
       this.listOrgUsers(),
       this.listMemberships(),
@@ -2188,6 +2441,7 @@ export class OrgGovernanceStore {
       this.listBrownfieldResources(),
     ]);
     return {
+      functionalDivisions,
       units,
       users,
       memberships,
@@ -2210,6 +2464,7 @@ export class OrgGovernanceStore {
     };
 
     const [
+      functionalDivisionCount,
       unitCount,
       squadCount,
       userCount,
@@ -2223,6 +2478,7 @@ export class OrgGovernanceStore {
       auditEventCount,
       runs,
     ] = await Promise.all([
+      countOf('functional_divisions'),
       countOf('org_units'),
       countOf('org_units', { unit_type: 'squad' }),
       countOf('org_users'),
@@ -2238,6 +2494,7 @@ export class OrgGovernanceStore {
     ]);
 
     return {
+      functionalDivisionCount,
       unitCount,
       squadCount,
       userCount,
