@@ -167,7 +167,9 @@ describe('OrgGovernancePage (Focused on RBAC, K8s/Settings, & Audit)', () => {
     expect(
       await screen.findByText('2D Permission Matrix — Developer'),
     ).toBeInTheDocument();
-    expect(screen.getByText('group:default/fn-qc')).toBeInTheDocument();
+    expect(
+      screen.getAllByText('group:default/fn-qc').length,
+    ).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('1686 comps · 5555 APIs')).toBeInTheDocument();
     expect(screen.getByText('jenkins.execute')).toBeInTheDocument();
 

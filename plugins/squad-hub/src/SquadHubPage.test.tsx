@@ -13,7 +13,7 @@ import { orgGovernanceApiRef } from '@internal/plugin-org-governance';
 import { uatK8sOpsApiRef } from '@internal/plugin-uat-k8s-ops';
 import { SquadHubPage } from './SquadHubPage';
 
-describe('SquadHubPage (Unified Ultorg Relational Org & Squads Workspace)', () => {
+describe('SquadHubPage (Collapsible Relational Bands & Inline FK Editing)', () => {
   function setupMocks() {
     const mockCatalogApi = {
       getEntities: jest.fn().mockImplementation(({ filter }: any) => {
@@ -70,7 +70,8 @@ describe('SquadHubPage (Unified Ultorg Relational Org & Squads Workspace)', () =
                   name: 'payment-gateway-svc',
                   title: 'Payment Gateway Service',
                   annotations: {
-                    'gitlab.com/project-slug': 'banking/payments/payment-gateway-svc',
+                    'gitlab.com/project-slug':
+                      'banking/payments/payment-gateway-svc',
                     'idp.internal/provenance': 'governed',
                   },
                 },
@@ -137,6 +138,7 @@ describe('SquadHubPage (Unified Ultorg Relational Org & Squads Workspace)', () =
           unitType: 'stream',
           parentSlug: null,
           title: 'Retail Banking Stream',
+          description: 'Customer-facing retail payments and cards.',
           createdAt: '2026-01-01T00:00:00Z',
           updatedAt: '2026-01-01T00:00:00Z',
         },
@@ -145,6 +147,7 @@ describe('SquadHubPage (Unified Ultorg Relational Org & Squads Workspace)', () =
           unitType: 'squad',
           parentSlug: 'retail-stream',
           title: 'Payment Platform Squad',
+          description: 'Core payment gateways and settlement pipelines.',
           jiraProjectKey: 'PAY',
           createdAt: '2026-01-01T00:00:00Z',
           updatedAt: '2026-01-01T00:00:00Z',
@@ -199,6 +202,8 @@ describe('SquadHubPage (Unified Ultorg Relational Org & Squads Workspace)', () =
           createdAt: '2026-01-01T00:00:00Z',
         },
       ]),
+      upsertMembership: jest.fn().mockResolvedValue({}),
+      deleteMembership: jest.fn().mockResolvedValue(undefined),
       listDomains: jest.fn().mockResolvedValue([
         {
           slug: 'payments',
@@ -215,6 +220,7 @@ describe('SquadHubPage (Unified Ultorg Relational Org & Squads Workspace)', () =
           updatedAt: '2026-01-01T00:00:00Z',
         },
       ]),
+      upsertSystem: jest.fn().mockResolvedValue({}),
       listOwnershipRules: jest.fn().mockResolvedValue([
         {
           id: 1,
@@ -260,7 +266,7 @@ describe('SquadHubPage (Unified Ultorg Relational Org & Squads Workspace)', () =
     };
   }
 
-  it('renders Squad × Division Matrix and pivots across Ultorg nested relational perspectives', async () => {
+  it('expands squad bands into side-by-side inline-FK child tables and switches across all 4 perspectives', async () => {
     const {
       mockCatalogApi,
       mockGovApi,
@@ -283,38 +289,81 @@ describe('SquadHubPage (Unified Ultorg Relational Org & Squads Workspace)', () =
       </TestApiProvider>,
     );
 
-    // Default Perspective 1: Squad × Division Matrix
+    // Perspective 2 (default): Squad Matrix collapsible bands
     expect(
-      await screen.findByText('System: Core Payments'),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Solution Architecture')).toBeInTheDocument();
-    expect(screen.getByText('Quality Control')).toBeInTheDocument();
-    expect(screen.getByText('Alice Nguyen')).toBeInTheDocument();
-    expect(screen.getByText('@alice.git')).toBeInTheDocument();
-    expect(screen.getByText('squad_lead')).toBeInTheDocument();
-    // Bob is shared across 2 vertical squads -> shows 2× indicator
-    expect(screen.getAllByText('2×').length).toBeGreaterThanOrEqual(1);
+      await screen.findByLabelText('Lead for Payment Platform Squad'),
+    ).toHaveValue('alice');
+    expect(screen.getByText(/ROOT: ORG_SQUADS/i)).toBeInTheDocument();
 
-    // Pivot to Perspective 2: Squad → Delivery & Roster
+    // Expand Payment Platform Squad band -> reveals 3 joined child sub-tables
     await userEvent.click(
-      screen.getByRole('button', { name: /Squad → Delivery & Roster/i }),
+      screen.getByLabelText('Toggle Payment Platform Squad'),
+    );
+    expect(screen.getByText('ORG_MEMBERSHIPS.UNIT_SLUG → FK')).toBeInTheDocument();
+    expect(screen.getByText('ARCH_SYSTEMS.OWNER → FK')).toBeInTheDocument();
+    expect(screen.getByText('CATALOG_ENTITIES.OWNER → FK')).toBeInTheDocument();
+
+    // Inline FK edit: transfer Alice from payment-platform to retail-cards
+    await userEvent.selectOptions(
+      screen.getByLabelText('Squad for Alice Nguyen in Payment Platform Squad'),
+      'retail-cards',
+    );
+    expect(mockGovApi.upsertMembership).toHaveBeenCalledWith({
+      unitSlug: 'retail-cards',
+      userSlug: 'alice',
+      memberRole: 'squad_lead',
+    });
+    expect(mockGovApi.deleteMembership).toHaveBeenCalledWith(
+      'payment-platform',
+      'alice',
+    );
+
+    // Inline FK edit: reassign Core Payments system to retail-cards
+    await userEvent.selectOptions(
+      screen.getByLabelText('Owner squad for system Core Payments'),
+      'retail-cards',
+    );
+    expect(mockGovApi.upsertSystem).toHaveBeenCalledWith(
+      'core-payments',
+      expect.objectContaining({ ownerUnitSlug: 'retail-cards' }),
+    );
+
+    // Pivot to Perspective 1: Stream -> Squad -> Project
+    await userEvent.click(
+      screen.getByRole('button', { name: /Stream → Squad → Project/i }),
     );
     expect(
-      await screen.findByText('Payment Gateway Service'),
+      await screen.findByText(/ROOT: ORG_STREAMS → ORG_SQUADS/i),
     ).toBeInTheDocument();
+    expect(screen.getByText('Retail Banking Stream')).toBeInTheDocument();
+
+    // Pivot to Perspective 3: Systems -> Projects
+    await userEvent.click(
+      screen.getByRole('button', { name: /Systems → Projects/i }),
+    );
     expect(
-      screen.getByText('banking/payments/payment-gateway-svc'),
+      await screen.findByText('Legacy Orphan Worker'),
     ).toBeInTheDocument();
 
-    // Pivot to Perspective 3: Division → Person → Squads
+    // Inline FK edit: claim unmatched project directly in table
+    await userEvent.selectOptions(
+      screen.getByLabelText('Owner squad for project legacy-orphan-worker'),
+      'payment-platform',
+    );
+    expect(mockGovApi.claimWorkload).toHaveBeenCalledWith(
+      'legacy-orphan-worker',
+      expect.objectContaining({ owner: 'group:default/payment-platform' }),
+    );
+
+    // Pivot to Perspective 4: Divisions -> People
     await userEvent.click(
-      screen.getByRole('button', { name: /Division → Person → Squads/i }),
+      screen.getByRole('button', { name: /Divisions → People/i }),
     );
     expect(
       await screen.findByLabelText('Primary division for Alice Nguyen'),
     ).toHaveValue('sa');
 
-    // Reassign Alice's primary division inline
+    // Inline FK edit: reassign Alice's primary DB division
     await userEvent.selectOptions(
       screen.getByLabelText('Primary division for Alice Nguyen'),
       'it',
@@ -322,24 +371,6 @@ describe('SquadHubPage (Unified Ultorg Relational Org & Squads Workspace)', () =
     expect(mockGovApi.upsertOrgUser).toHaveBeenCalledWith(
       'alice',
       expect.objectContaining({ functionalDivisionSlug: 'it' }),
-    );
-
-    // Pivot to Perspective 4: System → Project Triage
-    await userEvent.click(
-      screen.getByRole('button', { name: /System → Project Triage/i }),
-    );
-    expect(
-      await screen.findByText('Legacy Orphan Worker'),
-    ).toBeInTheDocument();
-
-    // Claim unmatched project directly from triage row
-    await userEvent.click(screen.getByRole('button', { name: 'Claim' }));
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Save Ownership' }),
-    );
-    expect(mockGovApi.claimWorkload).toHaveBeenCalledWith(
-      'legacy-orphan-worker',
-      expect.objectContaining({ owner: 'group:default/payment-platform' }),
     );
   });
 });

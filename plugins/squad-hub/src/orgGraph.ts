@@ -15,8 +15,27 @@ import {
 export const UNASSIGNED_DIVISION_SLUG = '__unassigned__';
 export const UNASSIGNED_SQUAD_SLUG = '__unassigned_squad__';
 export const UNASSIGNED_SYSTEM_SLUG = '__unassigned_system__';
+export const UNASSIGNED_STREAM_SLUG = '__independent_stream__';
 
-export type OrgPerspectiveId = 'matrix' | 'delivery' | 'divisions' | 'triage';
+export type OrgPerspectiveId = 'tree' | 'squads' | 'systems' | 'people';
+
+export function normalizePerspective(raw: string | null | undefined): OrgPerspectiveId {
+  switch (raw) {
+    case 'tree':
+    case 'delivery':
+      return 'tree';
+    case 'systems':
+    case 'triage':
+      return 'systems';
+    case 'people':
+    case 'divisions':
+      return 'people';
+    case 'squads':
+    case 'matrix':
+    default:
+      return 'squads';
+  }
+}
 
 export interface ResolvedPersonAllocation {
   squadSlug: string;
@@ -31,6 +50,7 @@ export interface ResolvedPersonNode {
   functionalDivisionSlug: string | null;
   functionalDivisionCode: string;
   functionalDivisionTitle: string;
+  functionalDivisionColor: string | null;
   gitlabUsername?: string | null;
   entraOid?: string | null;
   notes?: string | null;
@@ -47,6 +67,7 @@ export interface ResolvedSquadMember {
   memberRole: OrgMemberRole;
   functionalDivisionSlug: string | null;
   functionalDivisionCode: string;
+  functionalDivisionColor: string | null;
   totalSquadCount: number;
 }
 
@@ -90,12 +111,28 @@ export interface ResolvedSquadNode {
   defaultDomainSlug: string | null;
   gitlabGroupPath?: string | null;
   jiraProjectKey?: string | null;
+  leadMember: ResolvedSquadMember | null;
   members: ResolvedSquadMember[];
   membersByDivision: Record<string, ResolvedSquadMember[]>;
   systems: ResolvedSystemNode[];
   projects: ResolvedProjectNode[];
   apiCount: number;
+  driftCount: number;
   missingDivisionCodes: string[];
+}
+
+export interface ResolvedStreamGroup {
+  slug: string;
+  title: string;
+  description?: string | null;
+  unitType: OrgUnitRecord['unitType'];
+  isSyntheticIndependent?: boolean;
+  squads: ResolvedSquadNode[];
+  uniquePeopleCount: number;
+  systemCount: number;
+  projectCount: number;
+  apiCount: number;
+  driftCount: number;
 }
 
 export interface ResolvedDivisionGroup {
@@ -115,6 +152,7 @@ export interface OrgRelationalGraph {
   divisions: FunctionalDivisionRecord[];
   divisionGroups: ResolvedDivisionGroup[];
   streams: OrgUnitRecord[];
+  streamGroups: ResolvedStreamGroup[];
   squads: ResolvedSquadNode[];
   people: ResolvedPersonNode[];
   domains: ArchDomainRecord[];
@@ -499,6 +537,7 @@ export function buildOrgRelationalGraph(input: {
         functionalDivisionCode: div?.code ?? (divSlug ? divSlug.toUpperCase() : 'UNSET'),
         functionalDivisionTitle:
           div?.title ?? (divSlug ? divSlug : 'Unassigned Division'),
+        functionalDivisionColor: div?.color ?? null,
         gitlabUsername: u.gitlabUsername ?? null,
         entraOid: u.entraOid ?? null,
         notes: u.notes ?? null,
@@ -529,6 +568,7 @@ export function buildOrgRelationalGraph(input: {
           memberRole: rm.memberRole,
           functionalDivisionSlug: person?.functionalDivisionSlug ?? null,
           functionalDivisionCode: person?.functionalDivisionCode ?? 'UNSET',
+          functionalDivisionColor: person?.functionalDivisionColor ?? null,
           totalSquadCount: person?.allocations.length ?? 1,
         };
       })
@@ -559,6 +599,16 @@ export function buildOrgRelationalGraph(input: {
     );
     const sqProjects = projectsBySquad.get(sqKey) ?? [];
     const apiCount = sqProjects.reduce((acc, p) => acc + p.apiNames.length, 0);
+    const driftCount = sqProjects.filter(
+      p =>
+        p.isUnmatched ||
+        (p.workload?.argoCd &&
+          (p.workload.argoCd.syncStatus === 'OutOfSync' ||
+            p.workload.argoCd.healthStatus === 'Degraded')),
+    ).length;
+
+    const leadMember =
+      members.find(m => m.memberRole === 'squad_lead') ?? null;
 
     const missingDivisionCodes = divisions
       .filter(d => (membersByDivision[d.slug]?.length ?? 0) === 0)
@@ -573,14 +623,89 @@ export function buildOrgRelationalGraph(input: {
       defaultDomainSlug: sq.defaultDomainSlug ?? null,
       gitlabGroupPath: sq.gitlabGroupPath ?? null,
       jiraProjectKey: sq.jiraProjectKey ?? null,
+      leadMember,
       members,
       membersByDivision,
       systems: sqSystems,
       projects: sqProjects,
       apiCount,
+      driftCount,
       missingDivisionCodes,
     };
   });
+
+  // 6b. Stream / Parent Org Groups -> Child Vertical Squads
+  const streamBySlug = new Map(streams.map(st => [st.slug.toLowerCase(), st]));
+  const squadsByStream = new Map<string, ResolvedSquadNode[]>();
+  const independentSquads: ResolvedSquadNode[] = [];
+  for (const sq of squads) {
+    const parentKey = sq.streamSlug?.toLowerCase();
+    if (parentKey && streamBySlug.has(parentKey)) {
+      const list = squadsByStream.get(parentKey) ?? [];
+      list.push(sq);
+      squadsByStream.set(parentKey, list);
+    } else {
+      independentSquads.push(sq);
+    }
+  }
+
+  const buildStreamRollup = (
+    slug: string,
+    title: string,
+    unitType: OrgUnitRecord['unitType'],
+    description: string | null | undefined,
+    childSquads: ResolvedSquadNode[],
+    isSyntheticIndependent = false,
+  ): ResolvedStreamGroup => {
+    const peopleSet = new Set<string>();
+    const systemSet = new Set<string>();
+    let projectCount = 0;
+    let apiCount = 0;
+    let driftCount = 0;
+    for (const sq of childSquads) {
+      for (const m of sq.members) peopleSet.add(m.userSlug);
+      for (const s of sq.systems) systemSet.add(s.slug);
+      projectCount += sq.projects.length;
+      apiCount += sq.apiCount;
+      driftCount += sq.driftCount;
+    }
+    return {
+      slug,
+      title,
+      description: description ?? null,
+      unitType,
+      isSyntheticIndependent,
+      squads: childSquads,
+      uniquePeopleCount: peopleSet.size,
+      systemCount: systemSet.size,
+      projectCount,
+      apiCount,
+      driftCount,
+    };
+  };
+
+  const streamGroups: ResolvedStreamGroup[] = streams.map(st =>
+    buildStreamRollup(
+      st.slug,
+      st.title,
+      st.unitType,
+      st.description,
+      squadsByStream.get(st.slug.toLowerCase()) ?? [],
+      false,
+    ),
+  );
+  if (independentSquads.length > 0) {
+    streamGroups.push(
+      buildStreamRollup(
+        UNASSIGNED_STREAM_SLUG,
+        'Independent & Top-Level Squads',
+        'stream',
+        'Vertical squads without a parent stream or department unit',
+        independentSquads,
+        true,
+      ),
+    );
+  }
 
   // 7. Division groups (Horizontal axis -> People -> Squads -> Projects)
   const divisionGroups: ResolvedDivisionGroup[] = divisions.map(d => {
@@ -621,6 +746,7 @@ export function buildOrgRelationalGraph(input: {
     divisions,
     divisionGroups,
     streams,
+    streamGroups,
     squads,
     people,
     domains: input.govDomains,

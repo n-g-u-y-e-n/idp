@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -14,6 +14,7 @@ import {
   FormGroup,
   HTMLSelect,
   HTMLTable,
+  Icon,
   InputGroup,
   Intent,
   Pre,
@@ -54,12 +55,13 @@ import {
 } from '@internal/shared-types';
 import {
   buildOrgRelationalGraph,
+  normalizePerspective,
   OrgPerspectiveId,
   ResolvedPersonNode,
   ResolvedProjectNode,
   ResolvedSquadMember,
   ResolvedSquadNode,
-  UNASSIGNED_DIVISION_SLUG,
+  ResolvedSystemNode,
   UNASSIGNED_SYSTEM_SLUG,
 } from './orgGraph';
 
@@ -73,12 +75,8 @@ const ownershipWritePerm = createPermission({
   attributes: { action: 'update' },
 });
 
-const PERSPECTIVE_IDS: readonly OrgPerspectiveId[] = [
-  'matrix',
-  'delivery',
-  'divisions',
-  'triage',
-];
+const SUBTABLE_CAP = 8;
+const SYSTEM_PROJECTS_CAP = 12;
 
 type InspectorTarget =
   | { kind: 'squad'; slug: string }
@@ -86,20 +84,49 @@ type InspectorTarget =
   | { kind: 'project'; slug: string }
   | null;
 
-function divisionIntent(code: string): Intent {
-  const upper = code.toUpperCase();
-  if (upper === 'SA') return 'primary';
-  if (upper === 'BA') return 'warning';
-  if (upper === 'QC' || upper === 'QA') return 'success';
-  if (upper === 'DEVOPS' || upper === 'SRE') return 'danger';
+function divisionTagIntent(color?: string | null): Intent {
+  const norm = (color ?? '').trim().toLowerCase();
+  if (norm === 'primary' || norm === 'blue' || norm === 'purple') {
+    return 'primary';
+  }
+  if (norm === 'warning' || norm === 'gold' || norm === 'amber' || norm === 'orange') {
+    return 'warning';
+  }
+  if (norm === 'success' || norm === 'green') {
+    return 'success';
+  }
+  if (norm === 'danger' || norm === 'red') {
+    return 'danger';
+  }
   return 'none';
 }
 
-function roleBadgeIntent(role: OrgMemberRole): Intent {
-  if (role === 'squad_lead') return 'primary';
-  if (role === 'tech_lead') return 'success';
-  if (role === 'contributor') return 'warning';
-  return 'none';
+function projectStatusBadge(project: ResolvedProjectNode): {
+  label: string;
+  intent: Intent;
+} {
+  if (project.workload?.argoCd) {
+    if (
+      project.workload.argoCd.syncStatus === 'OutOfSync' ||
+      project.workload.argoCd.healthStatus === 'Degraded'
+    ) {
+      return {
+        label: `${project.workload.argoCd.syncStatus}`,
+        intent: 'danger',
+      };
+    }
+    return {
+      label: `${project.workload.argoCd.syncStatus}`,
+      intent: 'success',
+    };
+  }
+  if (project.isUnmatched) {
+    return { label: 'unmatched', intent: 'warning' };
+  }
+  if (project.provenance === 'claimed' || project.provenance === 'governed') {
+    return { label: project.provenance, intent: 'success' };
+  }
+  return { label: project.provenance || 'observed', intent: 'none' };
 }
 
 export const SquadHubPage = () => {
@@ -116,32 +143,24 @@ export const SquadHubPage = () => {
   const canWriteOwnership = permissionResultOwnership.allowed;
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialPerspective = useMemo<OrgPerspectiveId>(() => {
-    const raw = searchParams.get('perspective');
-    if (raw && (PERSPECTIVE_IDS as readonly string[]).includes(raw)) {
-      return raw as OrgPerspectiveId;
-    }
-    return 'matrix';
-  }, [searchParams]);
-
-  const [perspective, setPerspective] =
-    useState<OrgPerspectiveId>(initialPerspective);
+  const [perspective, setPerspective] = useState<OrgPerspectiveId>(() =>
+    normalizePerspective(searchParams.get('perspective')),
+  );
 
   useEffect(() => {
     const raw = searchParams.get('perspective');
-    if (
-      raw &&
-      (PERSPECTIVE_IDS as readonly string[]).includes(raw) &&
-      raw !== perspective
-    ) {
-      setPerspective(raw as OrgPerspectiveId);
+    if (raw) {
+      const normalized = normalizePerspective(raw);
+      if (normalized !== perspective) {
+        setPerspective(normalized);
+      }
     }
   }, [searchParams, perspective]);
 
   const switchPerspective = (next: OrgPerspectiveId) => {
     setPerspective(next);
     const params = new URLSearchParams(searchParams);
-    if (next === 'matrix') {
+    if (next === 'squads') {
       params.delete('perspective');
     } else {
       params.set('perspective', next);
@@ -179,23 +198,42 @@ export const SquadHubPage = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [divisionFilter, setDivisionFilter] = useState('all');
   const [squadFilter, setSquadFilter] = useState('all');
-  const [systemFilter, setSystemFilter] = useState('all');
   const [onlyGapsOrUnmatched, setOnlyGapsOrUnmatched] = useState(false);
-  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [rulesPanelOpen, setRulesPanelOpen] = useState(false);
+
+  // Band expand/collapse state
+  const [expandedSquads, setExpandedSquads] = useState<Set<string>>(new Set());
+  const [collapsedStreams, setCollapsedStreams] = useState<Set<string>>(
+    new Set(),
+  );
+  const [expandedSystems, setExpandedSystems] = useState<Set<string>>(
+    new Set(),
+  );
+  const [collapsedDivisions, setCollapsedDivisions] = useState<Set<string>>(
+    new Set(),
+  );
+  const [expandedSublists, setExpandedSublists] = useState<Set<string>>(
+    new Set(),
+  );
+
+  // Quick inline add-member draft per expanded squad
+  const [quickAddMemberBySquad, setQuickAddMemberBySquad] = useState<
+    Record<string, { userSlug: string; role: OrgMemberRole }>
+  >({});
 
   // Inspector Drawer state
   const [inspector, setInspector] = useState<InspectorTarget>(null);
   const [inspectedSquadDora, setInspectedSquadDora] =
     useState<DoraMetricsSnapshot | null>(null);
 
-  // Dialogs & inline edit drafts
+  // Dialogs & form drafts
   const [divisionsDialogOpen, setDivisionsDialogOpen] = useState(false);
   const [divDraft, setDivDraft] = useState({
     slug: '',
     code: '',
     title: '',
     description: '',
+    color: 'none',
     displayOrder: 60,
   });
 
@@ -243,11 +281,6 @@ export const SquadHubPage = () => {
     contributorRefsText: '',
     priority: 100,
   });
-
-  const [claimModalProject, setClaimModalProject] =
-    useState<ResolvedProjectNode | null>(null);
-  const [claimOwnerSquad, setClaimOwnerSquad] = useState('');
-  const [claimSystemSlug, setClaimSystemSlug] = useState('');
 
   // Drawer form drafts
   const [addMemberUserSlug, setAddMemberUserSlug] = useState('');
@@ -383,6 +416,12 @@ export const SquadHubPage = () => {
     ],
   );
 
+  // Lookup helpers
+  const personBySlug = useMemo(
+    () => new Map(graph.people.map(p => [p.userSlug.toLowerCase(), p])),
+    [graph.people],
+  );
+
   // Sync inspector DORA & person edit drafts
   useEffect(() => {
     if (inspector?.kind === 'squad' && opsApi) {
@@ -393,19 +432,21 @@ export const SquadHubPage = () => {
         .catch(() => setInspectedSquadDora(null));
     }
     if (inspector?.kind === 'person') {
-      const p = graph.people.find(
-        item => item.userSlug.toLowerCase() === inspector.userSlug.toLowerCase(),
-      );
+      const p = personBySlug.get(inspector.userSlug.toLowerCase());
       if (p) {
         setPersonDivisionDraft(p.functionalDivisionSlug ?? '');
         setPersonGitlabDraft(p.gitlabUsername ?? '');
         setPersonEnabledDraft(p.enabled);
       }
     }
-  }, [inspector, opsApi, graph.people]);
+  }, [inspector, opsApi, personBySlug]);
 
-  const toggleExpandKey = (key: string) => {
-    setExpandedKeys(prev => {
+  // Toggle helpers
+  const toggleSetItem = (
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
+    key: string,
+  ) => {
+    setter(prev => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -415,7 +456,7 @@ export const SquadHubPage = () => {
 
   const qLower = searchQuery.trim().toLowerCase();
 
-  // Filtered projections for each perspective
+  // Filtered projections across all 4 perspectives
   const filteredSquads = useMemo(() => {
     return graph.squads.filter(sq => {
       if (squadFilter !== 'all' && sq.slug !== squadFilter) return false;
@@ -425,27 +466,26 @@ export const SquadHubPage = () => {
       ) {
         return false;
       }
-      if (
-        systemFilter !== 'all' &&
-        !sq.systems.some(s => s.slug === systemFilter)
-      ) {
-        return false;
-      }
       if (onlyGapsOrUnmatched) {
-        const hasStaffingGap =
-          sq.members.length === 0 || sq.missingDivisionCodes.length > 0;
-        const hasUnownedOrNoProjects = sq.projects.length === 0;
-        if (!hasStaffingGap && !hasUnownedOrNoProjects) return false;
+        const hasGaps =
+          sq.members.length === 0 ||
+          sq.missingDivisionCodes.length > 0 ||
+          sq.driftCount > 0;
+        if (!hasGaps) return false;
       }
       if (qLower) {
         const hay = [
           sq.slug,
           sq.title,
           sq.streamTitle ?? '',
+          sq.description ?? '',
           sq.jiraProjectKey ?? '',
           sq.gitlabGroupPath ?? '',
           ...sq.members.map(
-            m => `${m.displayName} ${m.userSlug} ${m.gitlabUsername ?? ''}`,
+            m =>
+              `${m.displayName} ${m.userSlug} ${m.functionalDivisionCode} ${
+                m.gitlabUsername ?? ''
+              }`,
           ),
           ...sq.systems.map(s => `${s.slug} ${s.title}`),
           ...sq.projects.map(p => `${p.slug} ${p.title} ${p.projectPath ?? ''}`),
@@ -456,20 +496,68 @@ export const SquadHubPage = () => {
       }
       return true;
     });
-  }, [
-    graph.squads,
-    squadFilter,
-    divisionFilter,
-    systemFilter,
-    onlyGapsOrUnmatched,
-    qLower,
-  ]);
+  }, [graph.squads, squadFilter, divisionFilter, onlyGapsOrUnmatched, qLower]);
+
+  const filteredStreamGroups = useMemo(() => {
+    const allowedSquadSlugs = new Set(filteredSquads.map(s => s.slug));
+    return graph.streamGroups
+      .map(sg => {
+        const childSquads = sg.squads.filter(s =>
+          allowedSquadSlugs.has(s.slug),
+        );
+        return { ...sg, squads: childSquads };
+      })
+      .filter(sg => sg.squads.length > 0);
+  }, [graph.streamGroups, filteredSquads]);
+
+  const filteredSystems = useMemo(() => {
+    return graph.systems
+      .filter(sys => {
+        if (
+          squadFilter !== 'all' &&
+          sys.ownerSquadSlug !== squadFilter &&
+          !sys.projects.some(p => p.ownerSquadSlug === squadFilter)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map(sys => {
+        const projects = sys.projects.filter(p => {
+          if (
+            squadFilter !== 'all' &&
+            p.ownerSquadSlug !== squadFilter &&
+            sys.ownerSquadSlug !== squadFilter
+          ) {
+            return false;
+          }
+          if (onlyGapsOrUnmatched && !p.isUnmatched) return false;
+          if (qLower) {
+            const hay = `${sys.slug} ${sys.title} ${sys.domainTitle} ${p.slug} ${
+              p.title
+            } ${p.projectPath ?? ''} ${p.ownerSquadTitle}`.toLowerCase();
+            if (!hay.includes(qLower)) return false;
+          }
+          return true;
+        });
+        return { ...sys, projects };
+      })
+      .filter(
+        sys =>
+          sys.projects.length > 0 ||
+          (!onlyGapsOrUnmatched &&
+            (!qLower ||
+              `${sys.slug} ${sys.title} ${sys.domainTitle}`
+                .toLowerCase()
+                .includes(qLower))),
+      );
+  }, [graph.systems, squadFilter, onlyGapsOrUnmatched, qLower]);
 
   const filteredDivisionGroups = useMemo(() => {
     return graph.divisionGroups
       .filter(dg => divisionFilter === 'all' || dg.slug === divisionFilter)
       .map(dg => {
-        const matchingPeople = dg.people.filter(p => {
+        const people = dg.people.filter(p => {
           if (
             squadFilter !== 'all' &&
             !p.allocations.some(a => a.squadSlug === squadFilter)
@@ -502,7 +590,7 @@ export const SquadHubPage = () => {
           }
           return true;
         });
-        return { ...dg, people: matchingPeople };
+        return { ...dg, people };
       })
       .filter(dg => dg.people.length > 0 || (!qLower && squadFilter === 'all'));
   }, [
@@ -512,58 +600,6 @@ export const SquadHubPage = () => {
     onlyGapsOrUnmatched,
     qLower,
   ]);
-
-  const filteredSystems = useMemo(() => {
-    return graph.systems
-      .filter(sys => {
-        if (systemFilter !== 'all' && sys.slug !== systemFilter) return false;
-        if (
-          squadFilter !== 'all' &&
-          sys.ownerSquadSlug !== squadFilter &&
-          !sys.projects.some(p => p.ownerSquadSlug === squadFilter)
-        ) {
-          return false;
-        }
-        return true;
-      })
-      .map(sys => {
-        const projects = sys.projects.filter(p => {
-          if (
-            squadFilter !== 'all' &&
-            p.ownerSquadSlug !== squadFilter &&
-            sys.ownerSquadSlug !== squadFilter
-          ) {
-            return false;
-          }
-          if (onlyGapsOrUnmatched && !p.isUnmatched) return false;
-          if (qLower) {
-            const hay = `${sys.slug} ${sys.title} ${p.slug} ${p.title} ${
-              p.projectPath ?? ''
-            } ${p.ownerSquadTitle}`.toLowerCase();
-            if (!hay.includes(qLower)) return false;
-          }
-          return true;
-        });
-        return { ...sys, projects };
-      })
-      .filter(
-        sys =>
-          sys.projects.length > 0 ||
-          (!onlyGapsOrUnmatched &&
-            (!qLower ||
-              `${sys.slug} ${sys.title}`.toLowerCase().includes(qLower))),
-      );
-  }, [graph.systems, systemFilter, squadFilter, onlyGapsOrUnmatched, qLower]);
-
-  // Matrix columns: DB functional divisions + optional Unassigned column if any squad member has no division
-  const showUnassignedDivisionCol = useMemo(
-    () =>
-      graph.divisions.length === 0 ||
-      filteredSquads.some(
-        sq => (sq.membersByDivision[UNASSIGNED_DIVISION_SLUG]?.length ?? 0) > 0,
-      ),
-    [graph.divisions.length, filteredSquads],
-  );
 
   // --- Mutations ---
   const runMutation = async (label: string, fn: () => Promise<void>) => {
@@ -592,6 +628,7 @@ export const SquadHubPage = () => {
         code: (divDraft.code || slug).trim().toUpperCase(),
         title: divDraft.title.trim(),
         description: divDraft.description.trim() || null,
+        color: divDraft.color && divDraft.color !== 'none' ? divDraft.color : null,
         displayOrder: Number(divDraft.displayOrder) || 100,
       });
       setDivDraft({
@@ -599,6 +636,7 @@ export const SquadHubPage = () => {
         code: '',
         title: '',
         description: '',
+        color: 'none',
         displayOrder: (functionalDivisions.length + 1) * 10,
       });
       setNotice(`Saved functional division '${slug}'.`);
@@ -642,38 +680,83 @@ export const SquadHubPage = () => {
     });
   };
 
-  const handleQuickAssignPersonDivision = async (
-    person: ResolvedPersonNode,
+  // Inline FK: Change Squad Lead
+  const handleChangeSquadLead = async (
+    squad: ResolvedSquadNode,
+    nextLeadUserSlug: string,
+  ) => {
+    if (!governanceApi) return;
+    await runMutation('Update Squad Lead', async () => {
+      const currentLeads = squad.members.filter(
+        m => m.memberRole === 'squad_lead',
+      );
+      for (const prevLead of currentLeads) {
+        if (prevLead.userSlug !== nextLeadUserSlug) {
+          await governanceApi.upsertMembership({
+            unitSlug: squad.slug,
+            userSlug: prevLead.userSlug,
+            memberRole: 'member',
+          });
+        }
+      }
+      if (nextLeadUserSlug) {
+        await governanceApi.upsertMembership({
+          unitSlug: squad.slug,
+          userSlug: nextLeadUserSlug,
+          memberRole: 'squad_lead',
+        });
+        setNotice(`Assigned '${nextLeadUserSlug}' as lead of ${squad.title}.`);
+      } else {
+        setNotice(`Cleared squad lead for ${squad.title}.`);
+      }
+    });
+  };
+
+  // Inline FK: Change Person's Primary Functional Division
+  const handleInlinePersonDivision = async (
+    userSlug: string,
     nextDivisionSlug: string,
   ) => {
     if (!governanceApi) return;
+    const person = personBySlug.get(userSlug.toLowerCase());
     await runMutation('Assign Functional Division', async () => {
-      await governanceApi.upsertOrgUser(person.userSlug, {
-        displayName: person.displayName,
-        email: person.email ?? null,
+      await governanceApi.upsertOrgUser(userSlug, {
+        displayName: person?.displayName ?? userSlug,
+        email: person?.email ?? null,
         functionalDivisionSlug: nextDivisionSlug || null,
-        gitlabUsername: person.gitlabUsername ?? null,
-        enabled: person.enabled,
+        gitlabUsername: person?.gitlabUsername ?? null,
+        enabled: person?.enabled ?? true,
       });
       setNotice(
-        `Updated ${person.displayName}'s primary division to ${
+        `Updated ${person?.displayName ?? userSlug}'s primary division to ${
           nextDivisionSlug || 'Unassigned'
         }.`,
       );
     });
   };
 
-  const handleSavePersonDrawer = async (person: ResolvedPersonNode) => {
-    if (!governanceApi) return;
-    await runMutation('Update Person Profile', async () => {
-      await governanceApi.upsertOrgUser(person.userSlug, {
-        displayName: person.displayName,
-        email: person.email ?? null,
-        functionalDivisionSlug: personDivisionDraft || null,
-        gitlabUsername: personGitlabDraft.trim() || null,
-        enabled: personEnabledDraft,
+  // Inline FK: Move member from current squad to target squad (or remove)
+  const handleInlineMemberSquadChange = async (
+    currentSquadSlug: string,
+    member: ResolvedSquadMember,
+    nextSquadValue: string,
+  ) => {
+    if (!governanceApi || nextSquadValue === currentSquadSlug) return;
+    await runMutation('Reassign Member Squad', async () => {
+      if (nextSquadValue === '__remove__') {
+        await governanceApi.deleteMembership(currentSquadSlug, member.userSlug);
+        setNotice(`Removed ${member.displayName} from ${currentSquadSlug}.`);
+        return;
+      }
+      await governanceApi.upsertMembership({
+        unitSlug: nextSquadValue,
+        userSlug: member.userSlug,
+        memberRole: member.memberRole,
       });
-      setNotice(`Saved profile for ${person.displayName}.`);
+      await governanceApi.deleteMembership(currentSquadSlug, member.userSlug);
+      setNotice(
+        `Moved ${member.displayName} from ${currentSquadSlug} to ${nextSquadValue}.`,
+      );
     });
   };
 
@@ -691,6 +774,11 @@ export const SquadHubPage = () => {
       });
       setAddMemberUserSlug('');
       setPersonSquadToAdd('');
+      setQuickAddMemberBySquad(prev => {
+        const next = { ...prev };
+        delete next[unitSlug];
+        return next;
+      });
       setNotice(`Assigned ${userSlug} to ${unitSlug} (${memberRole}).`);
     });
   };
@@ -703,6 +791,70 @@ export const SquadHubPage = () => {
     await runMutation('Remove Squad Member', async () => {
       await governanceApi.deleteMembership(unitSlug, userSlug);
       setNotice(`Removed ${userSlug} from ${unitSlug}.`);
+    });
+  };
+
+  // Inline FK: Reassign System's Owner Squad
+  const handleInlineSystemOwner = async (
+    system: ResolvedSystemNode,
+    nextSquadSlug: string,
+  ) => {
+    if (!governanceApi || system.slug === UNASSIGNED_SYSTEM_SLUG) return;
+    await runMutation('Reassign System Owner', async () => {
+      await governanceApi.upsertSystem(system.slug, {
+        title: system.title,
+        description: system.description ?? null,
+        domainSlug: system.domainSlug ?? null,
+        ownerUnitSlug: nextSquadSlug || null,
+      });
+      setNotice(
+        `Assigned system '${system.title}' to ${nextSquadSlug || 'Unassigned'}.`,
+      );
+    });
+  };
+
+  // Inline FK: Reassign Project/Component Owner Squad or System
+  const handleInlineProjectReassign = async (
+    project: ResolvedProjectNode,
+    nextSquadSlug: string,
+    nextSystemSlug?: string | null,
+  ) => {
+    if (!governanceApi) return;
+    const effectiveSystem =
+      nextSystemSlug !== undefined ? nextSystemSlug : project.systemSlug;
+    const cleanSystem =
+      effectiveSystem && effectiveSystem !== UNASSIGNED_SYSTEM_SLUG
+        ? `system:default/${effectiveSystem}`
+        : undefined;
+    const ownerRef = nextSquadSlug
+      ? `group:default/${nextSquadSlug}`
+      : 'group:default/unassigned';
+    await runMutation('Reassign Project Ownership', async () => {
+      await governanceApi.claimWorkload(project.slug, {
+        owner: ownerRef,
+        system: cleanSystem,
+      });
+      setNotice(
+        `Updated '${project.slug}' → squad '${nextSquadSlug || 'unassigned'}'${
+          effectiveSystem && effectiveSystem !== UNASSIGNED_SYSTEM_SLUG
+            ? ` / system '${effectiveSystem}'`
+            : ''
+        }.`,
+      );
+    });
+  };
+
+  const handleSavePersonDrawer = async (person: ResolvedPersonNode) => {
+    if (!governanceApi) return;
+    await runMutation('Update Person Profile', async () => {
+      await governanceApi.upsertOrgUser(person.userSlug, {
+        displayName: person.displayName,
+        email: person.email ?? null,
+        functionalDivisionSlug: personDivisionDraft || null,
+        gitlabUsername: personGitlabDraft.trim() || null,
+        enabled: personEnabledDraft,
+      });
+      setNotice(`Saved profile for ${person.displayName}.`);
     });
   };
 
@@ -751,155 +903,648 @@ export const SquadHubPage = () => {
     });
   };
 
-  const handleClaimProject = async () => {
-    if (!governanceApi || !claimModalProject || !claimOwnerSquad) return;
-    await runMutation('Assign Project Owner Squad', async () => {
-      await governanceApi.claimWorkload(claimModalProject.slug, {
-        owner: `group:default/${claimOwnerSquad}`,
-        system: claimSystemSlug
-          ? `system:default/${claimSystemSlug}`
-          : undefined,
-      });
-      setClaimModalProject(null);
-      setNotice(
-        `Assigned '${claimModalProject.slug}' to squad '${claimOwnerSquad}'.`,
-      );
-    });
+  // Expand / collapse all for the active perspective
+  const handleExpandAll = () => {
+    if (perspective === 'tree') {
+      setCollapsedStreams(new Set());
+      setExpandedSquads(new Set(filteredSquads.map(s => s.slug)));
+    } else if (perspective === 'squads') {
+      setExpandedSquads(new Set(filteredSquads.map(s => s.slug)));
+    } else if (perspective === 'systems') {
+      setExpandedSystems(new Set(filteredSystems.map(s => s.slug)));
+    } else if (perspective === 'people') {
+      setCollapsedDivisions(new Set());
+    }
   };
 
-  const openClaimModal = (project: ResolvedProjectNode) => {
-    setClaimModalProject(project);
-    setClaimOwnerSquad(
-      project.ownerSquadSlug || graph.squads[0]?.slug || '',
-    );
-    setClaimSystemSlug(
-      project.systemSlug && project.systemSlug !== UNASSIGNED_SYSTEM_SLUG
-        ? project.systemSlug
-        : '',
-    );
+  const handleCollapseAll = () => {
+    if (perspective === 'tree') {
+      setExpandedSquads(new Set());
+      setCollapsedStreams(new Set(filteredStreamGroups.map(g => g.slug)));
+    } else if (perspective === 'squads') {
+      setExpandedSquads(new Set());
+    } else if (perspective === 'systems') {
+      setExpandedSystems(new Set());
+    } else if (perspective === 'people') {
+      setCollapsedDivisions(new Set(filteredDivisionGroups.map(d => d.slug)));
+    }
   };
 
-  const renderPersonChip = (m: ResolvedSquadMember, showDivBadge = false) => {
-    const isLead =
-      m.memberRole === 'squad_lead' || m.memberRole === 'tech_lead';
+  // Shared Squad Band renderer (used in both Perspective 1 'tree' and Perspective 2 'squads')
+  const renderSquadBand = (sq: ResolvedSquadNode, isNested: boolean) => {
+    const isExpanded = expandedSquads.has(sq.slug);
+    const membersKey = `sq-mem:${sq.slug}`;
+    const systemsKey = `sq-sys:${sq.slug}`;
+    const projectsKey = `sq-proj:${sq.slug}`;
+
+    const showAllMembers = expandedSublists.has(membersKey);
+    const showAllSystems = expandedSublists.has(systemsKey);
+    const showAllProjects = expandedSublists.has(projectsKey);
+
+    const visibleMembers = showAllMembers
+      ? sq.members
+      : sq.members.slice(0, SUBTABLE_CAP);
+    const visibleSystems = showAllSystems
+      ? sq.systems
+      : sq.systems.slice(0, SUBTABLE_CAP);
+    const visibleProjects = showAllProjects
+      ? sq.projects
+      : sq.projects.slice(0, SUBTABLE_CAP);
+
+    const divisionMix = graph.divisions
+      .map(d => ({
+        code: d.code,
+        color: d.color,
+        count: sq.membersByDivision[d.slug]?.length ?? 0,
+      }))
+      .filter(item => item.count > 0);
+
+    const quickAdd = quickAddMemberBySquad[sq.slug] ?? {
+      userSlug: '',
+      role: 'member' as OrgMemberRole,
+    };
+    const memberSlugSet = new Set(sq.members.map(m => m.userSlug.toLowerCase()));
+    const availableToAdd = graph.people.filter(
+      p => !memberSlugSet.has(p.userSlug.toLowerCase()),
+    );
+
+    const subtitleParts: string[] = [];
+    if (!isNested && sq.streamTitle) subtitleParts.push(sq.streamTitle);
+    if (sq.gitlabGroupPath) subtitleParts.push(sq.gitlabGroupPath);
+    if (sq.jiraProjectKey) subtitleParts.push(`Jira: ${sq.jiraProjectKey}`);
+
     return (
-      <button
-        key={m.userSlug}
-        type="button"
-        className={`idp-person-chip ${isLead ? 'idp-person-chip--lead' : ''}`}
-        onClick={() => setInspector({ kind: 'person', userSlug: m.userSlug })}
-        title={`${m.displayName} (${m.functionalDivisionCode} · ${m.memberRole})`}
+      <div
+        key={sq.slug}
+        className={isNested ? 'idp-rel-band--nested' : 'idp-rel-band'}
       >
-        {showDivBadge && (
-          <Tag
+        <div
+          className={`idp-rel-band-header ${
+            isExpanded ? 'idp-rel-band-header--expanded' : ''
+          }`}
+        >
+          <Button
             minimal
-            intent={divisionIntent(m.functionalDivisionCode)}
-            style={{ fontSize: 9.5, padding: '0 4px', minHeight: 15 }}
-          >
-            {m.functionalDivisionCode}
-          </Tag>
-        )}
-        <span>{m.displayName}</span>
-        {m.gitlabUsername && (
-          <span
-            className="idp-mono"
-            style={{ color: 'var(--idp-fg-muted)', fontSize: 10.5 }}
-          >
-            @{m.gitlabUsername}
-          </span>
-        )}
-        {m.memberRole !== 'member' && (
-          <Tag
-            minimal
-            intent={roleBadgeIntent(m.memberRole)}
-            style={{ fontSize: 9.5, padding: '0 4px', minHeight: 15 }}
-          >
-            {m.memberRole}
-          </Tag>
-        )}
-        {m.totalSquadCount > 1 && (
-          <Tag
-            minimal
-            intent="warning"
-            style={{ fontSize: 9.5, padding: '0 4px', minHeight: 15 }}
-          >
-            {m.totalSquadCount}×
-          </Tag>
-        )}
-      </button>
+            small
+            icon={isExpanded ? 'chevron-down' : 'chevron-right'}
+            className={`idp-rel-chevron-btn ${
+              isExpanded ? 'idp-rel-chevron-btn--active' : ''
+            }`}
+            aria-label={`Toggle ${sq.title}`}
+            onClick={() => toggleSetItem(setExpandedSquads, sq.slug)}
+          />
+
+          <div className="idp-rel-identity">
+            <div className="idp-rel-title-row">
+              <Icon icon="people" intent="primary" size={14} />
+              <button
+                type="button"
+                className="idp-rel-title-btn"
+                onClick={() => setInspector({ kind: 'squad', slug: sq.slug })}
+              >
+                {sq.title}
+              </button>
+              {sq.jiraProjectKey && (
+                <Tag minimal style={{ fontSize: 10.5 }}>
+                  {sq.jiraProjectKey}
+                </Tag>
+              )}
+              {divisionMix.map(dm => (
+                <Tag
+                  key={dm.code}
+                  minimal
+                  intent={divisionTagIntent(dm.color)}
+                  style={{ fontSize: 10, padding: '0 5px', minHeight: 16 }}
+                >
+                  {dm.code} {dm.count}
+                </Tag>
+              ))}
+            </div>
+            <div className="idp-rel-subtitle">
+              {subtitleParts.length > 0 ? (
+                <span>{subtitleParts.join(' · ')}</span>
+              ) : (
+                <span className="idp-mono">{sq.slug}</span>
+              )}
+              {sq.missingDivisionCodes.length > 0 && (
+                <span>
+                  · Missing: {sq.missingDivisionCodes.join(', ')}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="idp-rel-fk-slot">
+            <span className="idp-rel-fk-label">LEAD</span>
+            <HTMLSelect
+              minimal
+              className="idp-rel-inline-select"
+              aria-label={`Lead for ${sq.title}`}
+              value={sq.leadMember?.userSlug ?? ''}
+              disabled={!canWriteOrg || busy}
+              onChange={e => handleChangeSquadLead(sq, e.target.value)}
+            >
+              <option value="">Unassigned</option>
+              {graph.people.map(p => (
+                <option key={p.userSlug} value={p.userSlug}>
+                  {p.displayName}
+                </option>
+              ))}
+            </HTMLSelect>
+          </div>
+
+          <div className="idp-rel-metrics">
+            <span className="idp-rel-pill" title="Cross-functional members">
+              <Icon icon="user" size={11} /> {sq.members.length}
+            </span>
+            <span className="idp-rel-pill" title="Owned systems">
+              <Icon icon="briefcase" size={11} /> {sq.systems.length}
+            </span>
+            <span className="idp-rel-pill" title="Owned projects / components">
+              <Icon icon="cube" size={11} /> {sq.projects.length}
+            </span>
+            {sq.apiCount > 0 && (
+              <span className="idp-rel-pill" title="Provided APIs">
+                <Icon icon="code" size={11} /> {sq.apiCount}
+              </span>
+            )}
+            {sq.driftCount > 0 && (
+              <span
+                className="idp-rel-pill idp-rel-pill--warn"
+                title="Unmatched or OutOfSync/Degraded components"
+              >
+                <Icon icon="warning-sign" size={11} /> {sq.driftCount} drift
+              </span>
+            )}
+            {isExpanded && (
+              <Button
+                minimal
+                small
+                icon="collapse-all"
+                text="Hide"
+                onClick={() => toggleSetItem(setExpandedSquads, sq.slug)}
+              />
+            )}
+          </div>
+        </div>
+
+        <Collapse isOpen={isExpanded}>
+          <div className="idp-rel-band-body">
+            {sq.description && (
+              <p className="idp-rel-band-desc">{sq.description}</p>
+            )}
+
+            <div className="idp-rel-children-grid">
+              {/* Joined Child Table 1: MEMBERS */}
+              <div className="idp-rel-subcard">
+                <div className="idp-rel-subcard-header">
+                  <span className="idp-rel-subcard-title">
+                    <Icon icon="people" size={11} /> MEMBERS ({sq.members.length}
+                    )
+                  </span>
+                  <span className="idp-rel-subcard-fk">
+                    ORG_MEMBERSHIPS.UNIT_SLUG → FK
+                  </span>
+                </div>
+                {sq.members.length === 0 ? (
+                  <div
+                    className="idp-text-muted"
+                    style={{ padding: 10, fontSize: 12 }}
+                  >
+                    No cross-functional members assigned yet.
+                  </div>
+                ) : (
+                  <table className="idp-rel-subtable">
+                    <thead>
+                      <tr>
+                        <th>Name / Role</th>
+                        <th>Division</th>
+                        <th>Squad (Edit)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleMembers.map(m => (
+                        <tr key={m.userSlug}>
+                          <td>
+                            <button
+                              type="button"
+                              className="idp-entity-btn"
+                              style={{ color: 'var(--idp-fg-primary)' }}
+                              onClick={() =>
+                                setInspector({
+                                  kind: 'person',
+                                  userSlug: m.userSlug,
+                                })
+                              }
+                            >
+                              {m.displayName}
+                            </button>
+                            <div
+                              className="idp-text-muted"
+                              style={{
+                                fontSize: 11,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 4,
+                              }}
+                            >
+                              <span>{m.memberRole}</span>
+                              {m.totalSquadCount > 1 && (
+                                <Tag
+                                  minimal
+                                  intent="warning"
+                                  style={{
+                                    fontSize: 9.5,
+                                    padding: '0 4px',
+                                    minHeight: 14,
+                                  }}
+                                >
+                                  {m.totalSquadCount}×
+                                </Tag>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <HTMLSelect
+                              minimal
+                              className="idp-rel-inline-select"
+                              aria-label={`Division for ${m.displayName} in ${sq.title}`}
+                              value={m.functionalDivisionSlug ?? ''}
+                              disabled={!canWriteOrg || busy}
+                              onChange={e =>
+                                handleInlinePersonDivision(
+                                  m.userSlug,
+                                  e.target.value,
+                                )
+                              }
+                            >
+                              <option value="">UNSET</option>
+                              {graph.divisions.map(d => (
+                                <option key={d.slug} value={d.slug}>
+                                  {d.code}
+                                </option>
+                              ))}
+                            </HTMLSelect>
+                          </td>
+                          <td>
+                            <HTMLSelect
+                              minimal
+                              className="idp-rel-inline-select"
+                              aria-label={`Squad for ${m.displayName} in ${sq.title}`}
+                              value={sq.slug}
+                              disabled={!canWriteOrg || busy}
+                              onChange={e =>
+                                handleInlineMemberSquadChange(
+                                  sq.slug,
+                                  m,
+                                  e.target.value,
+                                )
+                              }
+                            >
+                              {graph.squads.map(targetSq => (
+                                <option
+                                  key={targetSq.slug}
+                                  value={targetSq.slug}
+                                >
+                                  {targetSq.title}
+                                </option>
+                              ))}
+                              <option value="__remove__">
+                                Remove from squad
+                              </option>
+                            </HTMLSelect>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                <div className="idp-rel-subcard-footer">
+                  {canWriteOrg && availableToAdd.length > 0 ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        width: '100%',
+                      }}
+                    >
+                      <HTMLSelect
+                        minimal
+                        className="idp-rel-inline-select"
+                        style={{ flex: 1, maxWidth: 'none' }}
+                        aria-label={`Add member to ${sq.title}`}
+                        value={quickAdd.userSlug}
+                        onChange={e =>
+                          setQuickAddMemberBySquad(prev => ({
+                            ...prev,
+                            [sq.slug]: {
+                              ...quickAdd,
+                              userSlug: e.target.value,
+                            },
+                          }))
+                        }
+                      >
+                        <option value="">+ Add member...</option>
+                        {availableToAdd.map(p => (
+                          <option key={p.userSlug} value={p.userSlug}>
+                            {p.displayName} ({p.functionalDivisionCode})
+                          </option>
+                        ))}
+                      </HTMLSelect>
+                      <Button
+                        small
+                        minimal
+                        intent="primary"
+                        icon="plus"
+                        disabled={!quickAdd.userSlug || busy}
+                        onClick={() =>
+                          handleUpsertSquadMember(
+                            sq.slug,
+                            quickAdd.userSlug,
+                            quickAdd.role,
+                          )
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <span>{sq.members.length} assigned</span>
+                  )}
+                  {sq.members.length > SUBTABLE_CAP && (
+                    <Button
+                      small
+                      minimal
+                      text={
+                        showAllMembers
+                          ? 'Less'
+                          : `+${sq.members.length - SUBTABLE_CAP}`
+                      }
+                      onClick={() => toggleSetItem(setExpandedSublists, membersKey)}
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Joined Child Table 2: SYSTEMS */}
+              <div className="idp-rel-subcard">
+                <div className="idp-rel-subcard-header">
+                  <span className="idp-rel-subcard-title">
+                    <Icon icon="briefcase" size={11} /> SYSTEMS (
+                    {sq.systems.length})
+                  </span>
+                  <span className="idp-rel-subcard-fk">
+                    ARCH_SYSTEMS.OWNER → FK
+                  </span>
+                </div>
+                {sq.systems.length === 0 ? (
+                  <div
+                    className="idp-text-muted"
+                    style={{ padding: 10, fontSize: 12 }}
+                  >
+                    No systems owned by this squad.
+                  </div>
+                ) : (
+                  <table className="idp-rel-subtable">
+                    <thead>
+                      <tr>
+                        <th>System / Domain</th>
+                        <th>Assets</th>
+                        <th>Owner Squad (Edit)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleSystems.map(sys => (
+                        <tr key={sys.slug}>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{sys.title}</div>
+                            <div
+                              className="idp-text-muted"
+                              style={{ fontSize: 11 }}
+                            >
+                              {sys.domainTitle}
+                            </div>
+                          </td>
+                          <td>
+                            <Tag minimal intent="primary">
+                              {sys.projects.length} proj
+                            </Tag>
+                          </td>
+                          <td>
+                            {sys.slug === UNASSIGNED_SYSTEM_SLUG ? (
+                              <span className="idp-text-muted">—</span>
+                            ) : (
+                              <HTMLSelect
+                                minimal
+                                className="idp-rel-inline-select"
+                                aria-label={`Owner squad for system ${sys.title}`}
+                                value={sys.ownerSquadSlug ?? ''}
+                                disabled={!canWriteOrg || busy}
+                                onChange={e =>
+                                  handleInlineSystemOwner(sys, e.target.value)
+                                }
+                              >
+                                <option value="">Unassigned</option>
+                                {graph.squads.map(targetSq => (
+                                  <option
+                                    key={targetSq.slug}
+                                    value={targetSq.slug}
+                                  >
+                                    {targetSq.title}
+                                  </option>
+                                ))}
+                              </HTMLSelect>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {sq.systems.length > SUBTABLE_CAP && (
+                  <div className="idp-rel-subcard-footer">
+                    <span>
+                      Showing {visibleSystems.length} of {sq.systems.length}
+                    </span>
+                    <Button
+                      small
+                      minimal
+                      text={
+                        showAllSystems
+                          ? 'Show less'
+                          : `+${sq.systems.length - SUBTABLE_CAP} more`
+                      }
+                      onClick={() => toggleSetItem(setExpandedSublists, systemsKey)}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Joined Child Table 3: PROJECTS & ASSETS */}
+              <div className="idp-rel-subcard">
+                <div className="idp-rel-subcard-header">
+                  <span className="idp-rel-subcard-title">
+                    <Icon icon="cube" size={11} /> PROJECTS & ASSETS (
+                    {sq.projects.length})
+                  </span>
+                  <span className="idp-rel-subcard-fk">
+                    CATALOG_ENTITIES.OWNER → FK
+                  </span>
+                </div>
+                {sq.projects.length === 0 ? (
+                  <div
+                    className="idp-text-muted"
+                    style={{ padding: 10, fontSize: 12 }}
+                  >
+                    No projects or components owned yet.
+                  </div>
+                ) : (
+                  <table className="idp-rel-subtable">
+                    <thead>
+                      <tr>
+                        <th>Entity</th>
+                        <th>Status</th>
+                        <th>Owner (Edit)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleProjects.map(p => {
+                        const badge = projectStatusBadge(p);
+                        return (
+                          <tr key={p.slug}>
+                            <td>
+                              <button
+                                type="button"
+                                className="idp-entity-btn"
+                                onClick={() =>
+                                  setInspector({ kind: 'project', slug: p.slug })
+                                }
+                              >
+                                {p.title}
+                              </button>
+                              <div
+                                className="idp-text-muted"
+                                style={{ fontSize: 10.5 }}
+                              >
+                                {p.componentType}
+                                {p.systemTitle ? ` · ${p.systemTitle}` : ''}
+                                {p.apiNames.length > 0
+                                  ? ` · ${p.apiNames.length} API`
+                                  : ''}
+                              </div>
+                            </td>
+                            <td>
+                              <Tag minimal intent={badge.intent}>
+                                {badge.label}
+                              </Tag>
+                            </td>
+                            <td>
+                              <HTMLSelect
+                                minimal
+                                className="idp-rel-inline-select"
+                                aria-label={`Owner squad for project ${p.slug}`}
+                                value={p.ownerSquadSlug ?? ''}
+                                disabled={!canWriteOwnership || busy}
+                                onChange={e =>
+                                  handleInlineProjectReassign(p, e.target.value)
+                                }
+                              >
+                                <option value="">Unassigned</option>
+                                {graph.squads.map(targetSq => (
+                                  <option
+                                    key={targetSq.slug}
+                                    value={targetSq.slug}
+                                  >
+                                    {targetSq.title}
+                                  </option>
+                                ))}
+                              </HTMLSelect>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+                {sq.projects.length > SUBTABLE_CAP && (
+                  <div className="idp-rel-subcard-footer">
+                    <span>
+                      Showing {visibleProjects.length} of {sq.projects.length}
+                    </span>
+                    <Button
+                      small
+                      minimal
+                      text={
+                        showAllProjects
+                          ? 'Show less'
+                          : `+${sq.projects.length - SUBTABLE_CAP} more`
+                      }
+                      onClick={() =>
+                        toggleSetItem(setExpandedSublists, projectsKey)
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </Collapse>
+      </div>
     );
   };
 
-  const inspectedSquad: ResolvedSquadNode | undefined =
+  // Resolved inspector targets
+  const inspectedSquad =
     inspector?.kind === 'squad'
-      ? graph.squads.find(s => s.slug === inspector.slug)
-      : undefined;
-  const inspectedPerson: ResolvedPersonNode | undefined =
+      ? graph.squads.find(s => s.slug === inspector.slug) ?? null
+      : null;
+  const inspectedPerson =
     inspector?.kind === 'person'
-      ? graph.people.find(
-          p => p.userSlug.toLowerCase() === inspector.userSlug.toLowerCase(),
-        )
-      : undefined;
-  const inspectedProject: ResolvedProjectNode | undefined =
+      ? personBySlug.get(inspector.userSlug.toLowerCase()) ?? null
+      : null;
+  const inspectedProject =
     inspector?.kind === 'project'
-      ? graph.projects.find(p => p.slug === inspector.slug)
-      : undefined;
-
-  let gapsSwitchLabel = 'Gaps only';
-  if (perspective === 'triage') {
-    gapsSwitchLabel = 'Unmatched only';
-  } else if (perspective === 'divisions') {
-    gapsSwitchLabel = 'Bench / Multi-squad';
-  }
-
-  let inspectorTitle = 'Relational Inspector';
-  let inspectorIcon: 'people' | 'person' | 'cube' = 'cube';
-  if (inspectedSquad) {
-    inspectorTitle = `Squad · ${inspectedSquad.title}`;
-    inspectorIcon = 'people';
-  } else if (inspectedPerson) {
-    inspectorTitle = `Person · ${inspectedPerson.displayName}`;
-    inspectorIcon = 'person';
-  } else if (inspectedProject) {
-    inspectorTitle = `Project · ${inspectedProject.title}`;
-  }
+      ? graph.projects.find(p => p.slug === inspector.slug) ?? null
+      : null;
 
   return (
     <div className="idp-page">
-      {/* Top Toolbar */}
-      <div className="idp-toolbar">
-        <div className="idp-toolbar-left">
-          <h1 className="idp-page-title">Org &amp; Squads</h1>
-          <Tag minimal intent="primary">
-            Squads: {graph.squads.length}
-          </Tag>
-          <Tag minimal>Divisions: {graph.divisions.length}</Tag>
-          <Tag minimal>People: {graph.people.length}</Tag>
-          <Tag minimal>Systems: {graph.systems.length}</Tag>
-          <Tag
-            minimal
-            intent={graph.unmatchedProjects.length > 0 ? 'warning' : 'success'}
-          >
-            Projects: {graph.projects.length} ({graph.unmatchedProjects.length}{' '}
-            unmatched)
-          </Tag>
+      <div className="idp-page-header">
+        <div>
+          <h1 className="idp-page-title">Org & Squads</h1>
+          <div className="idp-page-subtitle">
+            Relational workbench with inline FK editing across streams, vertical
+            cross-functional squads, DB functional divisions, systems, and
+            projects.
+          </div>
         </div>
-
-        <div className="idp-toolbar-right">
-          {canWriteOrg && governanceApi && (
+        <div className="idp-page-actions">
+          <Button
+            icon="diagram-tree"
+            text="Divisions"
+            onClick={() => setDivisionsDialogOpen(true)}
+          />
+          {canWriteOrg && (
             <>
               <Button
-                size="small"
-                variant="outlined"
-                icon="layers"
-                onClick={() => setDivisionsDialogOpen(true)}
-              >
-                Divisions (DB)
-              </Button>
+                intent="primary"
+                icon="plus"
+                text="New Squad / Stream"
+                onClick={() => {
+                  setUnitDraft({
+                    slug: '',
+                    title: '',
+                    unitType: 'squad',
+                    parentSlug: graph.streams[0]?.slug ?? '',
+                    defaultDomainSlug: '',
+                    gitlabGroupPath: '',
+                    jiraProjectKey: '',
+                  });
+                  setUnitDialogOpen(true);
+                }}
+              />
               <Button
-                size="small"
-                variant="outlined"
-                icon="diagram-tree"
+                icon="briefcase"
+                text="New System"
                 onClick={() => {
                   setSystemDraft({
                     slug: '',
@@ -910,1064 +1555,341 @@ export const SquadHubPage = () => {
                   });
                   setSystemDialogOpen(true);
                 }}
-              >
-                New System
-              </Button>
-              <Button
-                size="small"
-                intent="primary"
-                icon="plus"
-                onClick={() => {
-                  setUnitDraft({
-                    slug: '',
-                    title: '',
-                    unitType: 'squad',
-                    parentSlug: '',
-                    defaultDomainSlug: graph.domains[0]?.slug ?? '',
-                    gitlabGroupPath: '',
-                    jiraProjectKey: '',
-                  });
-                  setUnitDialogOpen(true);
-                }}
-              >
-                New Squad
-              </Button>
+              />
             </>
           )}
-          {canWriteOwnership && governanceApi && (
-            <Button
-              size="small"
-              variant="outlined"
-              icon="endorsed"
-              onClick={() => {
-                setRuleDraft({
-                  matchType: 'gitlab_path_glob',
-                  pattern: '',
-                  ownerUnitSlug: graph.squads[0]?.slug ?? '',
-                  systemSlug: graph.systems[0]?.slug ?? '',
-                  contributorRefsText: '',
-                  priority: 100,
-                });
-                setRuleDialogOpen(true);
-              }}
-            >
-              New Rule
-            </Button>
-          )}
           <Button
-            size="small"
-            variant="outlined"
             icon="refresh"
-            disabled={loading || busy}
+            text="Refresh"
+            loading={loading || busy}
             onClick={loadAll}
-          >
-            Refresh
-          </Button>
+          />
+          <RouterLink to="/governance" style={{ textDecoration: 'none' }}>
+            <Button minimal icon="shield" text="RBAC & Settings" />
+          </RouterLink>
         </div>
       </div>
 
-      {(loading || busy) && <ProgressBar intent="primary" />}
-
-      {error && (
-        <Callout
-          intent="danger"
-          icon="error"
-          title={error}
-          style={{ marginBottom: 10 }}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {errorLog && (
-              <Pre
-                style={{
-                  margin: 0,
-                  maxHeight: 180,
-                  overflow: 'auto',
-                  fontSize: 11.5,
-                  whiteSpace: 'pre-wrap',
-                }}
-              >
-                {errorLog}
-              </Pre>
-            )}
-            <div>
-              <Button
-                size="small"
-                variant="outlined"
-                icon="refresh"
-                onClick={() => loadAll()}
-              >
-                Retry
-              </Button>
-            </div>
-          </div>
-        </Callout>
-      )}
+      {loading && <ProgressBar className="idp-mb-12" />}
 
       {notice && (
         <Callout
           intent="success"
           icon="tick-circle"
-          style={{ marginBottom: 10 }}
+          className="idp-mb-12"
+          compact
         >
-          {notice}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <span>{notice}</span>
+            <Button
+              minimal
+              small
+              icon="cross"
+              onClick={() => setNotice(null)}
+            />
+          </div>
         </Callout>
       )}
 
-      {/* Ultorg Perspective Switcher + Shared Relational Filter Bar */}
-      <div className="idp-perspective-bar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
-              color: 'var(--idp-fg-secondary)',
-            }}
-          >
-            Perspective
-          </span>
+      {error && (
+        <Callout intent="danger" title="Org & Squads Error" className="idp-mb-12">
+          <div>{error}</div>
+          {errorLog && (
+            <Pre style={{ marginTop: 8, fontSize: 11 }}>{errorLog}</Pre>
+          )}
+        </Callout>
+      )}
+
+      {/* Prototype Toolbar: Perspective Switcher + Cross-Depth Search & Filters */}
+      <div className="idp-rel-toolbar">
+        <div className="idp-rel-toolbar-row">
           <ButtonGroup>
             <Button
-              size="small"
-              icon="th"
-              intent={perspective === 'matrix' ? 'primary' : 'none'}
-              variant={perspective === 'matrix' ? 'solid' : 'outlined'}
-              onClick={() => switchPerspective('matrix')}
-            >
-              Squad × Division Matrix
-            </Button>
-            <Button
-              size="small"
               icon="diagram-tree"
-              intent={perspective === 'delivery' ? 'primary' : 'none'}
-              variant={perspective === 'delivery' ? 'solid' : 'outlined'}
-              onClick={() => switchPerspective('delivery')}
+              intent={perspective === 'tree' ? 'primary' : 'none'}
+              active={perspective === 'tree'}
+              onClick={() => switchPerspective('tree')}
             >
-              Squad → Delivery &amp; Roster
+              Stream → Squad → Project
             </Button>
             <Button
-              size="small"
+              icon="th-derived"
+              intent={perspective === 'squads' ? 'primary' : 'none'}
+              active={perspective === 'squads'}
+              onClick={() => switchPerspective('squads')}
+            >
+              Squad Matrix
+            </Button>
+            <Button
+              icon="briefcase"
+              intent={perspective === 'systems' ? 'primary' : 'none'}
+              active={perspective === 'systems'}
+              onClick={() => switchPerspective('systems')}
+            >
+              Systems → Projects
+            </Button>
+            <Button
               icon="people"
-              intent={perspective === 'divisions' ? 'primary' : 'none'}
-              variant={perspective === 'divisions' ? 'solid' : 'outlined'}
-              onClick={() => switchPerspective('divisions')}
+              intent={perspective === 'people' ? 'primary' : 'none'}
+              active={perspective === 'people'}
+              onClick={() => switchPerspective('people')}
             >
-              Division → Person → Squads
-            </Button>
-            <Button
-              size="small"
-              icon="endorsed"
-              intent={perspective === 'triage' ? 'primary' : 'none'}
-              variant={perspective === 'triage' ? 'solid' : 'outlined'}
-              onClick={() => switchPerspective('triage')}
-            >
-              System → Project Triage ({graph.unmatchedProjects.length})
+              Divisions → People
             </Button>
           </ButtonGroup>
+
+          <div className="idp-rel-metrics">
+            <span className="idp-rel-pill">
+              <Icon icon="people" size={11} /> {graph.squads.length} squads
+            </span>
+            <span className="idp-rel-pill">
+              <Icon icon="user" size={11} /> {graph.people.length} people
+            </span>
+            <span className="idp-rel-pill">
+              <Icon icon="briefcase" size={11} /> {graph.systems.length} systems
+            </span>
+            <span className="idp-rel-pill">
+              <Icon icon="cube" size={11} /> {graph.projects.length} projects
+            </span>
+            {graph.unmatchedProjects.length > 0 && (
+              <Button
+                small
+                minimal
+                intent="warning"
+                icon="warning-sign"
+                text={`${graph.unmatchedProjects.length} unmatched`}
+                onClick={() => {
+                  setOnlyGapsOrUnmatched(true);
+                  switchPerspective('systems');
+                }}
+              />
+            )}
+          </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="idp-rel-toolbar-row">
           <InputGroup
-            size="small"
-            leftIcon="filter"
-            placeholder="Filter squad, person, system, repo..."
+            leftIcon="search"
+            placeholder="Filter across all depths (member, division, squad, system, project, Jira key)..."
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
+            style={{ flex: '1 1 320px' }}
             rightElement={
               searchQuery ? (
                 <Button
-                  size="small"
-                  variant="minimal"
+                  minimal
                   icon="cross"
                   onClick={() => setSearchQuery('')}
                 />
               ) : undefined
             }
-            style={{ width: 220 }}
           />
           <HTMLSelect
-            aria-label="Filter by Functional Division"
+            aria-label="Filter by functional division"
             value={divisionFilter}
             onChange={e => setDivisionFilter(e.target.value)}
           >
             <option value="all">All Divisions</option>
             {graph.divisions.map(d => (
               <option key={d.slug} value={d.slug}>
-                {d.code} · {d.title}
+                {d.code} — {d.title}
               </option>
             ))}
-            <option value={UNASSIGNED_DIVISION_SLUG}>Unassigned Division</option>
           </HTMLSelect>
           <HTMLSelect
-            aria-label="Filter by Squad"
+            aria-label="Filter by squad"
             value={squadFilter}
             onChange={e => setSquadFilter(e.target.value)}
           >
-            <option value="all">All Vertical Squads</option>
-            {graph.squads.map(sq => (
-              <option key={sq.slug} value={sq.slug}>
-                {sq.title}
-              </option>
-            ))}
-          </HTMLSelect>
-          <HTMLSelect
-            aria-label="Filter by System"
-            value={systemFilter}
-            onChange={e => setSystemFilter(e.target.value)}
-          >
-            <option value="all">All Systems</option>
-            {graph.systems.map(sys => (
-              <option key={sys.slug} value={sys.slug}>
-                {sys.title}
+            <option value="all">All Squads</option>
+            {graph.squads.map(s => (
+              <option key={s.slug} value={s.slug}>
+                {s.title}
               </option>
             ))}
           </HTMLSelect>
           <Switch
-            style={{ marginBottom: 0 }}
+            label="Only gaps / unmatched"
             checked={onlyGapsOrUnmatched}
             onChange={e => setOnlyGapsOrUnmatched(e.currentTarget.checked)}
-            label={gapsSwitchLabel}
+            style={{ marginBottom: 0 }}
           />
-          {(searchQuery ||
-            divisionFilter !== 'all' ||
-            squadFilter !== 'all' ||
-            systemFilter !== 'all' ||
-            onlyGapsOrUnmatched) && (
+          <ButtonGroup minimal>
             <Button
-              size="small"
-              variant="minimal"
-              icon="reset"
-              onClick={() => {
-                setSearchQuery('');
-                setDivisionFilter('all');
-                setSquadFilter('all');
-                setSystemFilter('all');
-                setOnlyGapsOrUnmatched(false);
-              }}
-            >
-              Clear
-            </Button>
-          )}
+              small
+              icon="expand-all"
+              text="Expand"
+              onClick={handleExpandAll}
+            />
+            <Button
+              small
+              icon="collapse-all"
+              text="Collapse"
+              onClick={handleCollapseAll}
+            />
+          </ButtonGroup>
         </div>
       </div>
 
-      {/* PERSPECTIVE 1: 2D SQUAD × FUNCTIONAL DIVISION MATRIX */}
-      {perspective === 'matrix' && (
-        <div className="idp-ultorg-wrap">
-          <table
-            className="idp-ultorg-table"
-            aria-label="Squad by Functional Division Matrix"
-          >
-            <thead>
-              <tr>
-                <th style={{ minWidth: 210 }}>Vertical Squad</th>
-                {graph.divisions.map(div => (
-                  <th key={div.slug} style={{ minWidth: 155 }}>
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                      }}
-                    >
-                      <Tag minimal intent={divisionIntent(div.code)}>
-                        {div.code}
-                      </Tag>
-                      <span>{div.title}</span>
-                    </span>
-                  </th>
-                ))}
-                {showUnassignedDivisionCol && (
-                  <th style={{ minWidth: 155 }}>
-                    {graph.divisions.length === 0
-                      ? 'Squad Members'
-                      : 'Division Unset'}
-                  </th>
-                )}
-                <th style={{ minWidth: 240 }}>Owned Systems &amp; Projects</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredSquads.map(sq => (
-                <tr key={sq.slug} className="idp-ultorg-row--group-end">
-                  <td className="idp-ultorg-cell--root">
-                    <div className="idp-ultorg-sticky">
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 6,
-                        }}
-                      >
-                        <button
-                          type="button"
-                          className="idp-entity-btn"
-                          onClick={() =>
-                            setInspector({ kind: 'squad', slug: sq.slug })
-                          }
-                        >
-                          {sq.title}
-                        </button>
-                        <Tag minimal intent="primary">
-                          {sq.members.length} ppl
-                        </Tag>
-                      </div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          gap: 4,
-                          marginTop: 5,
-                        }}
-                      >
-                        {sq.streamTitle && (
-                          <Tag minimal>Stream: {sq.streamTitle}</Tag>
-                        )}
-                        {sq.jiraProjectKey && (
-                          <Tag minimal intent="primary">
-                            Jira: {sq.jiraProjectKey}
-                          </Tag>
-                        )}
-                        {sq.gitlabGroupPath && (
-                          <Tag minimal className="idp-mono">
-                            {sq.gitlabGroupPath}
-                          </Tag>
-                        )}
-                      </div>
-                    </div>
-                  </td>
+      {/* =====================================================================
+          PERSPECTIVE 1: Stream -> Squad -> Joined Child Tables (Screenshot 3)
+          =================================================================== */}
+      {perspective === 'tree' && (
+        <div className="idp-rel-sheet">
+          <div className="idp-rel-sheet-header">
+            <span>
+              ROOT: ORG_STREAMS → ORG_SQUADS → JOINED CHILD TABLES
+            </span>
+            <span>
+              {filteredStreamGroups.length} STREAMS · {filteredSquads.length}{' '}
+              SQUADS SHOWN
+            </span>
+          </div>
 
-                  {graph.divisions.map(div => {
-                    const cellMembers = sq.membersByDivision[div.slug] ?? [];
-                    const empty = cellMembers.length === 0;
-                    return (
-                      <td
-                        key={div.slug}
-                        className={`idp-matrix-cell idp-ultorg-cell--leaf ${
-                          empty ? 'idp-matrix-cell--empty' : ''
-                        }`}
-                      >
-                        {empty ? (
-                          <span style={{ fontSize: 11.5 }}>—</span>
-                        ) : (
-                          <div>
-                            {cellMembers.map(m => renderPersonChip(m, false))}
-                          </div>
-                        )}
-                      </td>
-                    );
-                  })}
-
-                  {showUnassignedDivisionCol && (
-                    <td
-                      className={`idp-matrix-cell idp-ultorg-cell--leaf ${
-                        (sq.membersByDivision[UNASSIGNED_DIVISION_SLUG]
-                          ?.length ?? 0) === 0
-                          ? 'idp-matrix-cell--empty'
-                          : ''
-                      }`}
-                    >
-                      {(sq.membersByDivision[UNASSIGNED_DIVISION_SLUG] ?? [])
-                        .length === 0 ? (
-                        <span style={{ fontSize: 11.5 }}>—</span>
-                      ) : (
-                        <div>
-                          {(
-                            sq.membersByDivision[UNASSIGNED_DIVISION_SLUG] ?? []
-                          ).map(m => renderPersonChip(m, false))}
-                        </div>
-                      )}
-                    </td>
-                  )}
-
-                  <td className="idp-ultorg-cell--leaf">
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 6,
-                      }}
-                    >
-                      <div
-                        style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}
-                      >
-                        {sq.systems.map(sys => (
-                          <Tag
-                            key={sys.slug}
-                            minimal
-                            intent="primary"
-                            interactive
-                            onClick={() => {
-                              setSquadFilter(sq.slug);
-                              switchPerspective('delivery');
-                            }}
-                          >
-                            System: {sys.title}
-                          </Tag>
-                        ))}
-                        {sq.systems.length === 0 && (
-                          <span
-                            style={{
-                              fontSize: 11.5,
-                              color: 'var(--idp-fg-muted)',
-                            }}
-                          >
-                            No systems mapped
-                          </span>
-                        )}
-                      </div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 6,
-                          fontSize: 11.5,
-                          color: 'var(--idp-fg-secondary)',
-                        }}
-                      >
-                        <span>
-                          <strong>{sq.projects.length}</strong> projects ·{' '}
-                          <strong>{sq.apiCount}</strong> APIs
+          {filteredStreamGroups.length === 0 ? (
+            <div style={{ padding: 24, textAlign: 'center' }}>
+              <span className="idp-text-muted">
+                No streams or squads match the current filters.
+              </span>
+            </div>
+          ) : (
+            filteredStreamGroups.map(sg => {
+              const isOpen = !collapsedStreams.has(sg.slug);
+              return (
+                <div key={sg.slug} className="idp-rel-band">
+                  <div className="idp-rel-band-header">
+                    <Button
+                      minimal
+                      small
+                      icon={isOpen ? 'chevron-down' : 'chevron-right'}
+                      className="idp-rel-chevron-btn"
+                      aria-label={`Toggle stream ${sg.title}`}
+                      onClick={() =>
+                        toggleSetItem(setCollapsedStreams, sg.slug)
+                      }
+                    />
+                    <div className="idp-rel-identity">
+                      <div className="idp-rel-title-row">
+                        <Icon icon="diagram-tree" intent="primary" size={14} />
+                        <span style={{ fontWeight: 700, fontSize: 13.5 }}>
+                          {sg.title}
                         </span>
-                        <Button
-                          size="small"
-                          variant="minimal"
-                          endIcon="arrow-right"
-                          onClick={() => {
-                            setSquadFilter(sq.slug);
-                            switchPerspective('delivery');
-                          }}
-                        >
-                          Nested Delivery
-                        </Button>
+                        <Tag minimal>{sg.unitType}</Tag>
                       </div>
+                      {sg.description && (
+                        <div className="idp-rel-subtitle">{sg.description}</div>
+                      )}
                     </div>
-                  </td>
-                </tr>
-              ))}
-              {filteredSquads.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={
-                      2 +
-                      graph.divisions.length +
-                      (showUnassignedDivisionCol ? 1 : 0)
-                    }
-                    style={{
-                      textAlign: 'center',
-                      padding: 20,
-                      color: 'var(--idp-fg-muted)',
-                    }}
-                  >
-                    No vertical squads match the current relational filters.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                    <div className="idp-rel-metrics">
+                      <span className="idp-rel-pill">
+                        {sg.squads.length} squads
+                      </span>
+                      <span className="idp-rel-pill">
+                        {sg.uniquePeopleCount} people
+                      </span>
+                      <span className="idp-rel-pill">
+                        {sg.systemCount} systems
+                      </span>
+                      <span className="idp-rel-pill">
+                        {sg.projectCount} projects
+                      </span>
+                    </div>
+                  </div>
+                  <Collapse isOpen={isOpen}>
+                    <div className="idp-rel-band-body">
+                      {sg.squads.map(sq => renderSquadBand(sq, true))}
+                    </div>
+                  </Collapse>
+                </div>
+              );
+            })
+          )}
         </div>
       )}
 
-      {/* PERSPECTIVE 2: ULTORG PARALLEL NESTED TABLE (SQUAD → [ROSTER | SYSTEM → PROJECTS]) */}
-      {perspective === 'delivery' && (
-        <div className="idp-ultorg-wrap">
-          <table
-            className="idp-ultorg-table"
-            aria-label="Squad Delivery and Cross-Functional Roster Nested Table"
-          >
-            <thead>
-              <tr>
-                <th style={{ width: '18%' }}>Vertical Squad</th>
-                <th style={{ width: '26%' }}>
-                  Cross-Functional Roster (by Division)
-                </th>
-                <th style={{ width: '18%' }}>System</th>
-                <th style={{ width: '38%' }}>
-                  Nested Projects (Components, APIs &amp; UAT Runtime)
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredSquads.map(sq => {
-                const systemRows =
-                  sq.systems.length > 0
-                    ? sq.systems
-                    : [
-                        {
-                          slug: '__none__',
-                          title: 'No Owned Systems',
-                          domainSlug: null,
-                          domainTitle: '—',
-                          ownerSquadSlug: sq.slug,
-                          ownerSquadTitle: sq.title,
-                          projects: sq.projects,
-                          unmatchedCount: 0,
-                          apiCount: sq.apiCount,
-                        },
-                      ];
-                const rosterExpandKey = `roster:${sq.slug}`;
-                const rosterExpanded = expandedKeys.has(rosterExpandKey);
-                const visibleMembers = rosterExpanded
-                  ? sq.members
-                  : sq.members.slice(0, 8);
+      {/* =====================================================================
+          PERSPECTIVE 2: Squad Matrix / Root Squads (Screenshots 1 & 2)
+          =================================================================== */}
+      {perspective === 'squads' && (
+        <div className="idp-rel-sheet">
+          <div className="idp-rel-sheet-header">
+            <span>
+              ROOT: ORG_SQUADS (INLINE FK EDITING ENABLED — CLICK ANY DROPDOWN
+              TO REASSIGN)
+            </span>
+            <span>{filteredSquads.length} SQUADS SHOWN</span>
+          </div>
 
-                return systemRows.map((sys, sysIdx) => {
-                  const isFirst = sysIdx === 0;
-                  const isLast = sysIdx === systemRows.length - 1;
-                  const sqProjectsInSys =
-                    sys.slug === '__none__'
-                      ? sq.projects
-                      : sys.projects.filter(
-                          p =>
-                            !p.ownerSquadSlug ||
-                            p.ownerSquadSlug.toLowerCase() ===
-                              sq.slug.toLowerCase(),
-                        );
-                  const projExpandKey = `deliv-proj:${sq.slug}:${sys.slug}`;
-                  const projExpanded = expandedKeys.has(projExpandKey);
-                  const visibleProjects = projExpanded
-                    ? sqProjectsInSys
-                    : sqProjectsInSys.slice(0, 6);
-
-                  return (
-                    <tr
-                      key={`${sq.slug}:${sys.slug}`}
-                      className={isLast ? 'idp-ultorg-row--group-end' : undefined}
-                    >
-                      {isFirst && (
-                        <>
-                          <td
-                            rowSpan={systemRows.length}
-                            className="idp-ultorg-cell--root"
-                          >
-                            <div className="idp-ultorg-sticky">
-                              <button
-                                type="button"
-                                className="idp-entity-btn"
-                                onClick={() =>
-                                  setInspector({ kind: 'squad', slug: sq.slug })
-                                }
-                              >
-                                {sq.title}
-                              </button>
-                              <div
-                                style={{
-                                  display: 'flex',
-                                  flexWrap: 'wrap',
-                                  gap: 4,
-                                  marginTop: 6,
-                                }}
-                              >
-                                {sq.streamTitle && (
-                                  <Tag minimal>Stream: {sq.streamTitle}</Tag>
-                                )}
-                                {sq.defaultDomainSlug && (
-                                  <Tag minimal>
-                                    Domain: {sq.defaultDomainSlug}
-                                  </Tag>
-                                )}
-                                <Tag minimal intent="primary">
-                                  {sq.projects.length} projects
-                                </Tag>
-                                <Tag minimal>{sq.apiCount} APIs</Tag>
-                              </div>
-                            </div>
-                          </td>
-                          <td
-                            rowSpan={systemRows.length}
-                            className="idp-ultorg-cell--group"
-                          >
-                            <div className="idp-ultorg-sticky">
-                              {visibleMembers.length === 0 ? (
-                                <span
-                                  style={{
-                                    fontSize: 11.5,
-                                    color: 'var(--idp-fg-muted)',
-                                  }}
-                                >
-                                  No members assigned
-                                </span>
-                              ) : (
-                                <div>
-                                  {visibleMembers.map(m =>
-                                    renderPersonChip(m, true),
-                                  )}
-                                </div>
-                              )}
-                              {sq.members.length > 8 && (
-                                <Button
-                                  size="small"
-                                  variant="minimal"
-                                  onClick={() =>
-                                    toggleExpandKey(rosterExpandKey)
-                                  }
-                                >
-                                  {rosterExpanded
-                                    ? 'Show fewer'
-                                    : `+${sq.members.length - 8} more members`}
-                                </Button>
-                              )}
-                            </div>
-                          </td>
-                        </>
-                      )}
-
-                      <td className="idp-ultorg-cell--group">
-                        {sys.slug === '__none__' ? (
-                          <span
-                            style={{
-                              fontSize: 11.5,
-                              color: 'var(--idp-fg-muted)',
-                            }}
-                          >
-                            Direct / No System
-                          </span>
-                        ) : (
-                          <div>
-                            <RouterLink
-                              className="idp-link"
-                              to={`/catalog/default/system/${sys.slug}`}
-                            >
-                              {sys.title}
-                            </RouterLink>
-                            <div style={{ marginTop: 4 }}>
-                              <Tag minimal>{sys.domainTitle}</Tag>
-                            </div>
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="idp-ultorg-cell--leaf">
-                        {visibleProjects.length === 0 ? (
-                          <span
-                            style={{
-                              fontSize: 11.5,
-                              color: 'var(--idp-fg-muted)',
-                            }}
-                          >
-                            0 projects mapped in this system
-                          </span>
-                        ) : (
-                          <div className="idp-ultorg-sublist">
-                            {visibleProjects.map(proj => (
-                              <div
-                                key={proj.slug}
-                                className="idp-ultorg-subrow"
-                              >
-                                <div style={{ minWidth: 0 }}>
-                                  <button
-                                    type="button"
-                                    className="idp-entity-btn"
-                                    onClick={() =>
-                                      setInspector({
-                                        kind: 'project',
-                                        slug: proj.slug,
-                                      })
-                                    }
-                                  >
-                                    {proj.title}
-                                  </button>
-                                  {proj.projectPath && (
-                                    <div
-                                      className="idp-mono"
-                                      style={{
-                                        color: 'var(--idp-fg-muted)',
-                                        fontSize: 11,
-                                      }}
-                                    >
-                                      {proj.projectPath}
-                                    </div>
-                                  )}
-                                </div>
-                                <div
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 4,
-                                    flexShrink: 0,
-                                  }}
-                                >
-                                  <Tag minimal>{proj.componentType}</Tag>
-                                  <Tag minimal intent="primary">
-                                    {proj.apiNames.length} APIs
-                                  </Tag>
-                                  {proj.workload?.argoCd?.syncStatus && (
-                                    <Tag
-                                      minimal
-                                      intent={
-                                        proj.workload.argoCd.syncStatus ===
-                                        'Synced'
-                                          ? 'success'
-                                          : 'warning'
-                                      }
-                                    >
-                                      Argo: {proj.workload.argoCd.syncStatus}
-                                    </Tag>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                            {sqProjectsInSys.length > 6 && (
-                              <div style={{ paddingTop: 4 }}>
-                                <Button
-                                  size="small"
-                                  variant="minimal"
-                                  onClick={() => toggleExpandKey(projExpandKey)}
-                                >
-                                  {projExpanded
-                                    ? 'Collapse projects'
-                                    : `+${
-                                        sqProjectsInSys.length - 6
-                                      } more projects`}
-                                </Button>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                });
-              })}
-            </tbody>
-          </table>
+          {filteredSquads.length === 0 ? (
+            <div style={{ padding: 24, textAlign: 'center' }}>
+              <span className="idp-text-muted">
+                No squads match the current filters.
+              </span>
+            </div>
+          ) : (
+            filteredSquads.map(sq => renderSquadBand(sq, false))
+          )}
         </div>
       )}
 
-      {/* PERSPECTIVE 3: FUNCTIONAL ALLOCATION (DIVISION → PERSON → SQUADS → PROJECTS) */}
-      {perspective === 'divisions' && (
-        <div className="idp-ultorg-wrap">
-          <table
-            className="idp-ultorg-table"
-            aria-label="Functional Division to Person and Squad Allocation Table"
-          >
-            <thead>
-              <tr>
-                <th style={{ width: '20%' }}>
-                  Functional Division (DB Primary Home)
-                </th>
-                <th style={{ width: '26%' }}>Person &amp; Identity</th>
-                <th style={{ width: '28%' }}>
-                  Vertical Squad Allocations &amp; Role
-                </th>
-                <th style={{ width: '26%' }}>Owned / Contributed Projects</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredDivisionGroups.map(dg => {
-                const divExpandKey = `div-people:${dg.slug}`;
-                const isExpanded = expandedKeys.has(divExpandKey);
-                const visiblePeople = isExpanded
-                  ? dg.people
-                  : dg.people.slice(0, 12);
-                const rowCount = Math.max(visiblePeople.length, 1);
-                const hasHiddenPeople = dg.people.length > 12;
-
-                if (visiblePeople.length === 0) {
-                  return (
-                    <tr key={dg.slug} className="idp-ultorg-row--group-end">
-                      <td className="idp-ultorg-cell--root">
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 6,
-                          }}
-                        >
-                          <Tag minimal intent={divisionIntent(dg.code)}>
-                            {dg.code}
-                          </Tag>
-                          <strong>{dg.title}</strong>
-                        </div>
-                      </td>
-                      <td
-                        colSpan={3}
-                        style={{
-                          color: 'var(--idp-fg-muted)',
-                          fontSize: 12,
-                        }}
-                      >
-                        0 people currently assigned to this primary functional
-                        division.
-                      </td>
-                    </tr>
-                  );
-                }
-
-                return visiblePeople.map((person, idx) => {
-                  const isFirst = idx === 0;
-                  const isLast = idx === rowCount - 1;
-                  return (
-                    <tr
-                      key={`${dg.slug}:${person.userSlug}`}
-                      className={isLast ? 'idp-ultorg-row--group-end' : undefined}
-                    >
-                      {isFirst && (
-                        <td
-                          rowSpan={rowCount}
-                          className="idp-ultorg-cell--root"
-                        >
-                          <div className="idp-ultorg-sticky">
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 6,
-                              }}
-                            >
-                              <Tag minimal intent={divisionIntent(dg.code)}>
-                                {dg.code}
-                              </Tag>
-                              <strong>{dg.title}</strong>
-                            </div>
-                            {dg.description && (
-                              <div
-                                style={{
-                                  fontSize: 11.5,
-                                  color: 'var(--idp-fg-secondary)',
-                                  marginTop: 4,
-                                }}
-                              >
-                                {dg.description}
-                              </div>
-                            )}
-                            <div
-                              style={{
-                                display: 'flex',
-                                flexWrap: 'wrap',
-                                gap: 4,
-                                marginTop: 6,
-                              }}
-                            >
-                              <Tag minimal intent="primary">
-                                {dg.people.length} people
-                              </Tag>
-                              {dg.benchCount > 0 && (
-                                <Tag minimal intent="warning">
-                                  {dg.benchCount} unassigned to squad
-                                </Tag>
-                              )}
-                              {dg.multiSquadCount > 0 && (
-                                <Tag minimal>
-                                  {dg.multiSquadCount} multi-squad
-                                </Tag>
-                              )}
-                            </div>
-                            {hasHiddenPeople && (
-                              <div style={{ marginTop: 6 }}>
-                                <Button
-                                  size="small"
-                                  variant="minimal"
-                                  onClick={() => toggleExpandKey(divExpandKey)}
-                                >
-                                  {isExpanded
-                                    ? 'Show top 12'
-                                    : `Show all ${dg.people.length} people`}
-                                </Button>
-                              </div>
-                            )}
-                          </div>
-                        </td>
-                      )}
-
-                      <td className="idp-ultorg-cell--leaf">
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 6,
-                          }}
-                        >
-                          <div>
-                            <button
-                              type="button"
-                              className="idp-entity-btn"
-                              onClick={() =>
-                                setInspector({
-                                  kind: 'person',
-                                  userSlug: person.userSlug,
-                                })
-                              }
-                            >
-                              {person.displayName}
-                            </button>
-                            <div
-                              className="idp-mono"
-                              style={{
-                                fontSize: 11,
-                                color: 'var(--idp-fg-muted)',
-                              }}
-                            >
-                              {person.email || person.userSlug}
-                              {person.gitlabUsername
-                                ? ` · @${person.gitlabUsername}`
-                                : ''}
-                            </div>
-                          </div>
-                          {canWriteOrg && governanceApi && (
-                            <HTMLSelect
-                              aria-label={`Primary division for ${person.displayName}`}
-                              value={person.functionalDivisionSlug ?? ''}
-                              onChange={e =>
-                                handleQuickAssignPersonDivision(
-                                  person,
-                                  e.target.value,
-                                )
-                              }
-                            >
-                              <option value="">Unset</option>
-                              {graph.divisions.map(d => (
-                                <option key={d.slug} value={d.slug}>
-                                  {d.code}
-                                </option>
-                              ))}
-                            </HTMLSelect>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="idp-ultorg-cell--leaf">
-                        {person.allocations.length === 0 ? (
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                            }}
-                          >
-                            <Tag minimal intent="warning">
-                              0 squads (Bench)
-                            </Tag>
-                            <Button
-                              size="small"
-                              variant="minimal"
-                              icon="plus"
-                              onClick={() =>
-                                setInspector({
-                                  kind: 'person',
-                                  userSlug: person.userSlug,
-                                })
-                              }
-                            >
-                              Assign
-                            </Button>
-                          </div>
-                        ) : (
-                          <div className="idp-ultorg-sublist">
-                            {person.allocations.map(alloc => (
-                              <div
-                                key={alloc.squadSlug}
-                                className="idp-ultorg-subrow"
-                              >
-                                <button
-                                  type="button"
-                                  className="idp-entity-btn"
-                                  style={{ fontWeight: 500 }}
-                                  onClick={() =>
-                                    setInspector({
-                                      kind: 'squad',
-                                      slug: alloc.squadSlug,
-                                    })
-                                  }
-                                >
-                                  {alloc.squadTitle}
-                                </button>
-                                <Tag
-                                  minimal
-                                  intent={roleBadgeIntent(alloc.memberRole)}
-                                >
-                                  {alloc.memberRole}
-                                </Tag>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="idp-ultorg-cell--leaf">
-                        {person.projectSlugs.length === 0 ? (
-                          <span
-                            style={{
-                              fontSize: 11.5,
-                              color: 'var(--idp-fg-muted)',
-                            }}
-                          >
-                            —
-                          </span>
-                        ) : (
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              gap: 4,
-                            }}
-                          >
-                            {person.projectSlugs.slice(0, 4).map(ps => (
-                              <Tag
-                                key={ps}
-                                minimal
-                                interactive
-                                onClick={() =>
-                                  setInspector({ kind: 'project', slug: ps })
-                                }
-                              >
-                                {ps}
-                              </Tag>
-                            ))}
-                            {person.projectSlugs.length > 4 && (
-                              <Tag minimal intent="primary">
-                                +{person.projectSlugs.length - 4} more
-                              </Tag>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                });
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* PERSPECTIVE 4: SYSTEM → PROJECT → OWNER SQUAD TRIAGE & OWNERSHIP RULES */}
-      {perspective === 'triage' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <Section
-            compact
-            title={`Ownership Mapping Rules (${ownershipRules.length})`}
-            rightElement={
-              <div style={{ display: 'flex', gap: 6 }}>
-                {canWriteOwnership && governanceApi && (
-                  <Button
-                    size="small"
-                    intent="primary"
-                    icon="plus"
-                    onClick={() => setRuleDialogOpen(true)}
-                  >
-                    Add Rule
-                  </Button>
-                )}
+      {/* =====================================================================
+          PERSPECTIVE 3: Systems -> Projects & Ownership Triage
+          =================================================================== */}
+      {perspective === 'systems' && (
+        <>
+          <Card compact className="idp-mb-12">
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Button
+                minimal
+                small
+                icon={rulesPanelOpen ? 'chevron-down' : 'chevron-right'}
+                onClick={() => setRulesPanelOpen(v => !v)}
+              >
+                Ownership Mapping Rules ({ownershipRules.length}) — auto-assign
+                brownfield GitLab repositories to squads & systems
+              </Button>
+              {canWriteOwnership && (
                 <Button
-                  size="small"
-                  variant="minimal"
-                  icon={rulesPanelOpen ? 'chevron-up' : 'chevron-down'}
-                  onClick={() => setRulesPanelOpen(o => !o)}
-                >
-                  {rulesPanelOpen ? 'Hide Rules' : 'Show Rules'}
-                </Button>
-              </div>
-            }
-          >
+                  small
+                  intent="primary"
+                  icon="plus"
+                  text="Add Rule"
+                  onClick={() => {
+                    setRuleDraft({
+                      matchType: 'gitlab_path_glob',
+                      pattern: '',
+                      ownerUnitSlug: graph.squads[0]?.slug ?? '',
+                      systemSlug: graph.systems[0]?.slug ?? '',
+                      contributorRefsText: '',
+                      priority: 100,
+                    });
+                    setRuleDialogOpen(true);
+                  }}
+                />
+              )}
+            </div>
             <Collapse isOpen={rulesPanelOpen}>
-              <SectionCard padded={false}>
-                <div className="idp-table-wrap" style={{ border: 'none' }}>
-                  <HTMLTable compact striped>
+              <div style={{ marginTop: 8 }}>
+                {ownershipRules.length === 0 ? (
+                  <div className="idp-text-muted" style={{ fontSize: 12 }}>
+                    No ownership rules configured yet.
+                  </div>
+                ) : (
+                  <HTMLTable compact striped bordered style={{ width: '100%' }}>
                     <thead>
                       <tr>
                         <th>Priority</th>
@@ -1975,8 +1897,7 @@ export const SquadHubPage = () => {
                         <th>Pattern</th>
                         <th>Owner Squad</th>
                         <th>System</th>
-                        <th>Contributors</th>
-                        {canWriteOwnership && <th />}
+                        <th style={{ width: 60 }}>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1994,501 +1915,798 @@ export const SquadHubPage = () => {
                           <td>{rule.ownerUnitSlug ?? '—'}</td>
                           <td>{rule.systemSlug ?? '—'}</td>
                           <td>
-                            {rule.contributorRefs.length > 0
-                              ? rule.contributorRefs.join(', ')
-                              : '—'}
-                          </td>
-                          {canWriteOwnership && (
-                            <td style={{ textAlign: 'right' }}>
+                            {canWriteOwnership && (
                               <Button
-                                size="small"
-                                variant="minimal"
+                                minimal
+                                small
                                 intent="danger"
                                 icon="trash"
                                 aria-label={`Delete rule ${rule.id}`}
                                 onClick={() => handleDeleteRule(rule.id)}
                               />
-                            </td>
-                          )}
+                            )}
+                          </td>
                         </tr>
                       ))}
-                      {ownershipRules.length === 0 && (
-                        <tr>
-                          <td
-                            colSpan={7}
-                            style={{
-                              textAlign: 'center',
-                              color: 'var(--idp-fg-muted)',
-                            }}
-                          >
-                            No ownership mapping rules configured yet.
-                          </td>
-                        </tr>
-                      )}
                     </tbody>
                   </HTMLTable>
-                </div>
-              </SectionCard>
+                )}
+              </div>
             </Collapse>
-          </Section>
+          </Card>
 
-          <div className="idp-ultorg-wrap">
-            <table
-              className="idp-ultorg-table"
-              aria-label="System to Project Ownership Triage Table"
-            >
-              <thead>
-                <tr>
-                  <th style={{ width: '22%' }}>Domain → System</th>
-                  <th style={{ width: '34%' }}>Project (Component &amp; GitLab Path)</th>
-                  <th style={{ width: '20%' }}>Provenance &amp; APIs</th>
-                  <th style={{ width: '24%' }}>Owner Squad</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredSystems.map(sys => {
-                  const sysExpandKey = `triage-sys:${sys.slug}`;
-                  const isExpanded = expandedKeys.has(sysExpandKey);
-                  const visibleProjects = isExpanded
-                    ? sys.projects
-                    : sys.projects.slice(0, 8);
-                  const rowCount = Math.max(visibleProjects.length, 1);
+          <div className="idp-rel-sheet">
+            <div className="idp-rel-sheet-header">
+              <span>
+                ROOT: ARCH_SYSTEMS → CATALOG_COMPONENTS (INLINE FK EDITING
+                ENABLED)
+              </span>
+              <span>
+                {filteredSystems.length} SYSTEMS ·{' '}
+                {filteredSystems.reduce((a, s) => a + s.projects.length, 0)}{' '}
+                PROJECTS SHOWN
+              </span>
+            </div>
 
-                  if (visibleProjects.length === 0) {
-                    return (
-                      <tr key={sys.slug} className="idp-ultorg-row--group-end">
-                        <td className="idp-ultorg-cell--root">
-                          <strong>{sys.title}</strong>
-                          <div style={{ marginTop: 4 }}>
-                            <Tag minimal>{sys.domainTitle}</Tag>
-                          </div>
-                        </td>
-                        <td
-                          colSpan={2}
-                          style={{
-                            color: 'var(--idp-fg-muted)',
-                            fontSize: 12,
-                          }}
-                        >
-                          0 projects currently mapped to this system.
-                        </td>
-                        <td className="idp-ultorg-cell--leaf">
-                          {sys.ownerSquadSlug ? (
-                            <Tag minimal intent="primary">
-                              {sys.ownerSquadTitle}
-                            </Tag>
-                          ) : (
-                            <Tag minimal intent="warning">
-                              Unassigned
-                            </Tag>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  }
+            {filteredSystems.length === 0 ? (
+              <div style={{ padding: 24, textAlign: 'center' }}>
+                <span className="idp-text-muted">
+                  No systems or projects match the current filters.
+                </span>
+              </div>
+            ) : (
+              filteredSystems.map(sys => {
+                const isExpanded =
+                  expandedSystems.has(sys.slug) ||
+                  Boolean(qLower) ||
+                  onlyGapsOrUnmatched ||
+                  filteredSystems.length <= 3;
+                const listKey = `sys-proj:${sys.slug}`;
+                const showAll = expandedSublists.has(listKey);
+                const visibleProjects = showAll
+                  ? sys.projects
+                  : sys.projects.slice(0, SYSTEM_PROJECTS_CAP);
 
-                  return visibleProjects.map((proj, idx) => {
-                    const isFirst = idx === 0;
-                    const isLast = idx === rowCount - 1;
-                    return (
-                      <tr
-                        key={`${sys.slug}:${proj.slug}`}
-                        className={
-                          isLast ? 'idp-ultorg-row--group-end' : undefined
+                return (
+                  <div key={sys.slug} className="idp-rel-band">
+                    <div
+                      className={`idp-rel-band-header ${
+                        isExpanded ? 'idp-rel-band-header--expanded' : ''
+                      }`}
+                    >
+                      <Button
+                        minimal
+                        small
+                        icon={isExpanded ? 'chevron-down' : 'chevron-right'}
+                        className={`idp-rel-chevron-btn ${
+                          isExpanded ? 'idp-rel-chevron-btn--active' : ''
+                        }`}
+                        aria-label={`Toggle system ${sys.title}`}
+                        onClick={() =>
+                          toggleSetItem(setExpandedSystems, sys.slug)
                         }
-                      >
-                        {isFirst && (
-                          <td
-                            rowSpan={rowCount}
-                            className="idp-ultorg-cell--root"
-                          >
-                            <div className="idp-ultorg-sticky">
-                              <div style={{ fontWeight: 600 }}>{sys.title}</div>
-                              <div
-                                style={{
-                                  display: 'flex',
-                                  flexWrap: 'wrap',
-                                  gap: 4,
-                                  marginTop: 5,
-                                }}
-                              >
-                                <Tag minimal>{sys.domainTitle}</Tag>
-                                <Tag minimal intent="primary">
-                                  {sys.projects.length} projects
-                                </Tag>
-                                {sys.unmatchedCount > 0 && (
-                                  <Tag minimal intent="warning">
-                                    {sys.unmatchedCount} unmatched
-                                  </Tag>
-                                )}
-                              </div>
-                              {sys.projects.length > 8 && (
-                                <div style={{ marginTop: 6 }}>
-                                  <Button
-                                    size="small"
-                                    variant="minimal"
-                                    onClick={() =>
-                                      toggleExpandKey(sysExpandKey)
-                                    }
-                                  >
-                                    {isExpanded
-                                      ? 'Show top 8'
-                                      : `+${sys.projects.length - 8} more`}
-                                  </Button>
-                                </div>
-                              )}
-                            </div>
-                          </td>
-                        )}
+                      />
 
-                        <td className="idp-ultorg-cell--leaf">
-                          <button
-                            type="button"
-                            className="idp-entity-btn"
-                            onClick={() =>
-                              setInspector({
-                                kind: 'project',
-                                slug: proj.slug,
-                              })
+                      <div className="idp-rel-identity">
+                        <div className="idp-rel-title-row">
+                          <Icon icon="briefcase" intent="primary" size={14} />
+                          <span style={{ fontWeight: 700, fontSize: 13.5 }}>
+                            {sys.title}
+                          </span>
+                          <Tag minimal>{sys.domainTitle}</Tag>
+                        </div>
+                        <div className="idp-rel-subtitle">
+                          <span className="idp-mono">{sys.slug}</span>
+                          {sys.description && <span>· {sys.description}</span>}
+                        </div>
+                      </div>
+
+                      <div className="idp-rel-fk-slot">
+                        <span className="idp-rel-fk-label">OWNER SQUAD</span>
+                        {sys.slug === UNASSIGNED_SYSTEM_SLUG ? (
+                          <span
+                            className="idp-text-muted"
+                            style={{ paddingLeft: 8, fontSize: 12 }}
+                          >
+                            Virtual Bucket
+                          </span>
+                        ) : (
+                          <HTMLSelect
+                            minimal
+                            className="idp-rel-inline-select"
+                            aria-label={`Owner squad for system ${sys.title}`}
+                            value={sys.ownerSquadSlug ?? ''}
+                            disabled={!canWriteOrg || busy}
+                            onChange={e =>
+                              handleInlineSystemOwner(sys, e.target.value)
                             }
                           >
-                            {proj.title}
-                          </button>
-                          {proj.projectPath && (
+                            <option value="">Unassigned</option>
+                            {graph.squads.map(sq => (
+                              <option key={sq.slug} value={sq.slug}>
+                                {sq.title}
+                              </option>
+                            ))}
+                          </HTMLSelect>
+                        )}
+                      </div>
+
+                      <div className="idp-rel-metrics">
+                        <span className="idp-rel-pill">
+                          <Icon icon="cube" size={11} /> {sys.projects.length}
+                        </span>
+                        {sys.apiCount > 0 && (
+                          <span className="idp-rel-pill">
+                            <Icon icon="code" size={11} /> {sys.apiCount}
+                          </span>
+                        )}
+                        {sys.unmatchedCount > 0 && (
+                          <span className="idp-rel-pill idp-rel-pill--warn">
+                            <Icon icon="warning-sign" size={11} />{' '}
+                            {sys.unmatchedCount} unmatched
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <Collapse isOpen={isExpanded}>
+                      <div className="idp-rel-band-body">
+                        <div className="idp-rel-subcard">
+                          <div className="idp-rel-subcard-header">
+                            <span className="idp-rel-subcard-title">
+                              <Icon icon="cube" size={11} /> PROJECTS &
+                              COMPONENTS ({sys.projects.length})
+                            </span>
+                            <span className="idp-rel-subcard-fk">
+                              CATALOG_COMPONENTS.OWNER / SYSTEM → FK
+                            </span>
+                          </div>
+                          {sys.projects.length === 0 ? (
                             <div
-                              className="idp-mono"
-                              style={{
-                                fontSize: 11,
-                                color: 'var(--idp-fg-muted)',
-                              }}
+                              className="idp-text-muted"
+                              style={{ padding: 10, fontSize: 12 }}
                             >
-                              {proj.projectPath}
+                              No components linked to this system yet.
+                            </div>
+                          ) : (
+                            <table className="idp-rel-subtable">
+                              <thead>
+                                <tr>
+                                  <th>Component / Repository</th>
+                                  <th>Type & APIs</th>
+                                  <th>Status</th>
+                                  <th>System (Edit)</th>
+                                  <th>Owner Squad (Edit)</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {visibleProjects.map(p => {
+                                  const badge = projectStatusBadge(p);
+                                  return (
+                                    <tr key={p.slug}>
+                                      <td>
+                                        <button
+                                          type="button"
+                                          className="idp-entity-btn"
+                                          onClick={() =>
+                                            setInspector({
+                                              kind: 'project',
+                                              slug: p.slug,
+                                            })
+                                          }
+                                        >
+                                          {p.title}
+                                        </button>
+                                        {p.projectPath && (
+                                          <div
+                                            className="idp-mono idp-text-muted"
+                                            style={{ fontSize: 10.5 }}
+                                          >
+                                            {p.projectPath}
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td>
+                                        <Tag minimal>{p.componentType}</Tag>{' '}
+                                        {p.apiNames.length > 0 && (
+                                          <Tag minimal intent="primary">
+                                            {p.apiNames.length} API
+                                          </Tag>
+                                        )}
+                                      </td>
+                                      <td>
+                                        <Tag minimal intent={badge.intent}>
+                                          {badge.label}
+                                        </Tag>
+                                      </td>
+                                      <td>
+                                        <HTMLSelect
+                                          minimal
+                                          className="idp-rel-inline-select"
+                                          aria-label={`System for project ${p.slug}`}
+                                          value={
+                                            p.systemSlug &&
+                                            p.systemSlug !==
+                                              UNASSIGNED_SYSTEM_SLUG
+                                              ? p.systemSlug
+                                              : ''
+                                          }
+                                          disabled={!canWriteOwnership || busy}
+                                          onChange={e =>
+                                            handleInlineProjectReassign(
+                                              p,
+                                              p.ownerSquadSlug ?? '',
+                                              e.target.value || null,
+                                            )
+                                          }
+                                        >
+                                          <option value="">Unassigned</option>
+                                          {graph.systems
+                                            .filter(
+                                              s =>
+                                                s.slug !==
+                                                UNASSIGNED_SYSTEM_SLUG,
+                                            )
+                                            .map(s => (
+                                              <option
+                                                key={s.slug}
+                                                value={s.slug}
+                                              >
+                                                {s.title}
+                                              </option>
+                                            ))}
+                                        </HTMLSelect>
+                                      </td>
+                                      <td>
+                                        <HTMLSelect
+                                          minimal
+                                          className="idp-rel-inline-select"
+                                          aria-label={`Owner squad for project ${p.slug}`}
+                                          value={p.ownerSquadSlug ?? ''}
+                                          disabled={!canWriteOwnership || busy}
+                                          onChange={e =>
+                                            handleInlineProjectReassign(
+                                              p,
+                                              e.target.value,
+                                            )
+                                          }
+                                        >
+                                          <option value="">Unassigned</option>
+                                          {graph.squads.map(sq => (
+                                            <option
+                                              key={sq.slug}
+                                              value={sq.slug}
+                                            >
+                                              {sq.title}
+                                            </option>
+                                          ))}
+                                        </HTMLSelect>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          )}
+                          {sys.projects.length > SYSTEM_PROJECTS_CAP && (
+                            <div className="idp-rel-subcard-footer">
+                              <span>
+                                Showing {visibleProjects.length} of{' '}
+                                {sys.projects.length} components
+                              </span>
+                              <Button
+                                small
+                                minimal
+                                text={
+                                  showAll
+                                    ? 'Show less'
+                                    : `Show all (+${
+                                        sys.projects.length -
+                                        SYSTEM_PROJECTS_CAP
+                                      } more)`
+                                }
+                                onClick={() =>
+                                  toggleSetItem(setExpandedSublists, listKey)
+                                }
+                              />
                             </div>
                           )}
-                        </td>
-
-                        <td className="idp-ultorg-cell--leaf">
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              gap: 4,
-                            }}
-                          >
-                            <Tag
-                              minimal
-                              intent={proj.isUnmatched ? 'warning' : 'success'}
-                            >
-                              {proj.isUnmatched ? 'unmatched' : proj.provenance}
-                            </Tag>
-                            <Tag minimal>{proj.apiNames.length} APIs</Tag>
-                          </div>
-                        </td>
-
-                        <td className="idp-ultorg-cell--leaf">
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 6,
-                            }}
-                          >
-                            {proj.ownerSquadSlug && !proj.isUnmatched ? (
-                              <button
-                                type="button"
-                                className="idp-entity-btn"
-                                onClick={() =>
-                                  setInspector({
-                                    kind: 'squad',
-                                    slug: proj.ownerSquadSlug!,
-                                  })
-                                }
-                              >
-                                <Tag minimal intent="primary">
-                                  {proj.ownerSquadTitle}
-                                </Tag>
-                              </button>
-                            ) : (
-                              <Tag minimal intent="warning">
-                                Unassigned
-                              </Tag>
-                            )}
-                            {canWriteOwnership && governanceApi && (
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                intent={proj.isUnmatched ? 'primary' : 'none'}
-                                onClick={() => openClaimModal(proj)}
-                              >
-                                {proj.isUnmatched ? 'Claim' : 'Reassign'}
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  });
-                })}
-              </tbody>
-            </table>
+                        </div>
+                      </div>
+                    </Collapse>
+                  </div>
+                );
+              })
+            )}
           </div>
+        </>
+      )}
+
+      {/* =====================================================================
+          PERSPECTIVE 4: Divisions -> People -> Vertical Squad Allocations
+          =================================================================== */}
+      {perspective === 'people' && (
+        <div className="idp-rel-sheet">
+          <div className="idp-rel-sheet-header">
+            <span>
+              ROOT: FUNCTIONAL_DIVISIONS → ORG_USERS → SQUAD ALLOCATIONS (INLINE
+              FK EDITING ENABLED)
+            </span>
+            <span>
+              {filteredDivisionGroups.length} DIVISIONS ·{' '}
+              {filteredDivisionGroups.reduce((a, d) => a + d.people.length, 0)}{' '}
+              PEOPLE SHOWN
+            </span>
+          </div>
+
+          {filteredDivisionGroups.length === 0 ? (
+            <div style={{ padding: 24, textAlign: 'center' }}>
+              <span className="idp-text-muted">
+                No functional divisions or people match the current filters.
+              </span>
+            </div>
+          ) : (
+            filteredDivisionGroups.map(dg => {
+              const isOpen = !collapsedDivisions.has(dg.slug);
+              return (
+                <div key={dg.slug} className="idp-rel-band">
+                  <div className="idp-rel-band-header">
+                    <Button
+                      minimal
+                      small
+                      icon={isOpen ? 'chevron-down' : 'chevron-right'}
+                      className="idp-rel-chevron-btn"
+                      aria-label={`Toggle division ${dg.title}`}
+                      onClick={() =>
+                        toggleSetItem(setCollapsedDivisions, dg.slug)
+                      }
+                    />
+                    <div className="idp-rel-identity">
+                      <div className="idp-rel-title-row">
+                        <Tag intent={divisionTagIntent(dg.color)}>{dg.code}</Tag>
+                        <span style={{ fontWeight: 700, fontSize: 13.5 }}>
+                          {dg.title}
+                        </span>
+                      </div>
+                      {dg.description && (
+                        <div className="idp-rel-subtitle">{dg.description}</div>
+                      )}
+                    </div>
+                    <div className="idp-rel-metrics">
+                      <span className="idp-rel-pill">
+                        <Icon icon="user" size={11} /> {dg.people.length} people
+                      </span>
+                      {dg.benchCount > 0 && (
+                        <span className="idp-rel-pill idp-rel-pill--warn">
+                          {dg.benchCount} bench
+                        </span>
+                      )}
+                      {dg.multiSquadCount > 0 && (
+                        <span className="idp-rel-pill">
+                          {dg.multiSquadCount} multi-squad
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <Collapse isOpen={isOpen}>
+                    <div className="idp-rel-band-body">
+                      <div className="idp-rel-subcard">
+                        <div className="idp-rel-subcard-header">
+                          <span className="idp-rel-subcard-title">
+                            <Icon icon="people" size={11} /> MEMBERS IN{' '}
+                            {dg.code} ({dg.people.length})
+                          </span>
+                          <span className="idp-rel-subcard-fk">
+                            ORG_USERS.FUNCTIONAL_DIVISION_SLUG → FK
+                          </span>
+                        </div>
+                        {dg.people.length === 0 ? (
+                          <div
+                            className="idp-text-muted"
+                            style={{ padding: 10, fontSize: 12 }}
+                          >
+                            No people currently assigned to {dg.code}.
+                          </div>
+                        ) : (
+                          <table className="idp-rel-subtable">
+                            <thead>
+                              <tr>
+                                <th>Person</th>
+                                <th>Primary Division (Edit)</th>
+                                <th>Vertical Squad Allocations (Edit)</th>
+                                <th>Projects</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {dg.people.map(person => {
+                                const assignedSet = new Set(
+                                  person.allocations.map(a => a.squadSlug),
+                                );
+                                const unassignedSquads = graph.squads.filter(
+                                  sq => !assignedSet.has(sq.slug),
+                                );
+                                return (
+                                  <tr key={person.userSlug}>
+                                    <td>
+                                      <button
+                                        type="button"
+                                        className="idp-entity-btn"
+                                        style={{
+                                          color: 'var(--idp-fg-primary)',
+                                        }}
+                                        onClick={() =>
+                                          setInspector({
+                                            kind: 'person',
+                                            userSlug: person.userSlug,
+                                          })
+                                        }
+                                      >
+                                        {person.displayName}
+                                      </button>
+                                      <div
+                                        className="idp-text-muted"
+                                        style={{ fontSize: 11 }}
+                                      >
+                                        {person.email ?? person.userSlug}
+                                        {person.gitlabUsername
+                                          ? ` · @${person.gitlabUsername}`
+                                          : ''}
+                                      </div>
+                                    </td>
+                                    <td>
+                                      <HTMLSelect
+                                        minimal
+                                        className="idp-rel-inline-select"
+                                        aria-label={`Primary division for ${person.displayName}`}
+                                        value={
+                                          person.functionalDivisionSlug ?? ''
+                                        }
+                                        disabled={!canWriteOrg || busy}
+                                        onChange={e =>
+                                          handleInlinePersonDivision(
+                                            person.userSlug,
+                                            e.target.value,
+                                          )
+                                        }
+                                      >
+                                        <option value="">Unassigned</option>
+                                        {graph.divisions.map(d => (
+                                          <option key={d.slug} value={d.slug}>
+                                            {d.code} — {d.title}
+                                          </option>
+                                        ))}
+                                      </HTMLSelect>
+                                    </td>
+                                    <td>
+                                      <div className="idp-rel-alloc-chips">
+                                        {person.allocations.map(alloc => (
+                                          <Tag
+                                            key={alloc.squadSlug}
+                                            minimal
+                                            intent={
+                                              alloc.memberRole === 'squad_lead'
+                                                ? 'primary'
+                                                : 'none'
+                                            }
+                                            onRemove={
+                                              canWriteOrg
+                                                ? () =>
+                                                    handleRemoveSquadMember(
+                                                      alloc.squadSlug,
+                                                      person.userSlug,
+                                                    )
+                                                : undefined
+                                            }
+                                          >
+                                            {alloc.squadTitle} (
+                                            {alloc.memberRole})
+                                          </Tag>
+                                        ))}
+                                        {canWriteOrg &&
+                                          unassignedSquads.length > 0 && (
+                                            <HTMLSelect
+                                              minimal
+                                              className="idp-rel-inline-select"
+                                              aria-label={`Add squad for ${person.displayName}`}
+                                              value=""
+                                              disabled={busy}
+                                              onChange={e => {
+                                                if (e.target.value) {
+                                                  handleUpsertSquadMember(
+                                                    e.target.value,
+                                                    person.userSlug,
+                                                    'member',
+                                                  );
+                                                }
+                                              }}
+                                            >
+                                              <option value="">
+                                                + Assign squad...
+                                              </option>
+                                              {unassignedSquads.map(sq => (
+                                                <option
+                                                  key={sq.slug}
+                                                  value={sq.slug}
+                                                >
+                                                  {sq.title}
+                                                </option>
+                                              ))}
+                                            </HTMLSelect>
+                                          )}
+                                      </div>
+                                    </td>
+                                    <td>
+                                      <span className="idp-rel-pill">
+                                        <Icon icon="cube" size={11} />{' '}
+                                        {person.projectSlugs.length}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        )}
+                      </div>
+                    </div>
+                  </Collapse>
+                </div>
+              );
+            })
+          )}
         </div>
       )}
 
-      {/* RIGHT-HAND RELATIONAL INSPECTOR DRAWER (SQUAD / PERSON / PROJECT) */}
+      {/* =====================================================================
+          RIGHT-HAND INSPECTOR DRAWER (Squad / Person / Project)
+          =================================================================== */}
       <Drawer
         isOpen={Boolean(inspector)}
         onClose={() => setInspector(null)}
         size="460px"
-        title={inspectorTitle}
-        icon={inspectorIcon}
+        title={(() => {
+          if (inspectedSquad) return `Squad · ${inspectedSquad.title}`;
+          if (inspectedPerson) return `Person · ${inspectedPerson.displayName}`;
+          if (inspectedProject) return `Project · ${inspectedProject.title}`;
+          return 'Inspector';
+        })()}
       >
-        <div className="idp-drawer-body">
+        <div style={{ padding: 16, overflowY: 'auto' }}>
           {inspectedSquad && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="idp-kv-grid">
-                <div className="idp-kv-key">Slug</div>
-                <div className="idp-kv-val idp-mono">{inspectedSquad.slug}</div>
-                <div className="idp-kv-key">Value Stream</div>
-                <div className="idp-kv-val">
-                  {inspectedSquad.streamTitle || '—'}
+            <>
+              <div style={{ marginBottom: 12 }}>
+                <div className="idp-text-muted" style={{ fontSize: 12 }}>
+                  {inspectedSquad.streamTitle
+                    ? `${inspectedSquad.streamTitle} · `
+                    : ''}
+                  <span className="idp-mono">{inspectedSquad.slug}</span>
                 </div>
-                <div className="idp-kv-key">Jira / GitLab</div>
-                <div className="idp-kv-val idp-mono">
-                  {inspectedSquad.jiraProjectKey || '—'} ·{' '}
-                  {inspectedSquad.gitlabGroupPath || '—'}
-                </div>
-                <div className="idp-kv-key">Footprint</div>
-                <div className="idp-kv-val">
-                  {inspectedSquad.systems.length} systems ·{' '}
-                  {inspectedSquad.projects.length} projects ·{' '}
-                  {inspectedSquad.apiCount} APIs
+                {inspectedSquad.description && (
+                  <p style={{ marginTop: 6, fontSize: 13 }}>
+                    {inspectedSquad.description}
+                  </p>
+                )}
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 6,
+                    marginTop: 8,
+                  }}
+                >
+                  {inspectedSquad.jiraProjectKey && (
+                    <Tag minimal icon="projects">
+                      Jira: {inspectedSquad.jiraProjectKey}
+                    </Tag>
+                  )}
+                  {inspectedSquad.gitlabGroupPath && (
+                    <Tag minimal icon="git-repo">
+                      {inspectedSquad.gitlabGroupPath}
+                    </Tag>
+                  )}
+                  <RouterLink
+                    to={`/catalog/default/group/${inspectedSquad.slug}`}
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <Button small minimal icon="share" text="Catalog Entity" />
+                  </RouterLink>
                 </div>
               </div>
 
               {inspectedSquadDora && (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: 6,
-                  }}
+                <Section
+                  title="DORA Metrics (30d)"
+                  compact
+                  className="idp-mb-12"
                 >
-                  <Card className="idp-kpi-card">
-                    <div className="idp-kpi-label">Deploys / Wk</div>
-                    <div className="idp-kpi-value" style={{ fontSize: 16 }}>
-                      {inspectedSquadDora.deploymentFrequencyPerWeek}
+                  <SectionCard padded>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '1fr 1fr',
+                        gap: 8,
+                        fontSize: 12,
+                      }}
+                    >
+                      <div>
+                        Deploy Freq:{' '}
+                        <strong>
+                          {inspectedSquadDora.deploymentFrequencyPerWeek}/wk
+                        </strong>
+                      </div>
+                      <div>
+                        Lead Time:{' '}
+                        <strong>{inspectedSquadDora.leadTimeHours}h</strong>
+                      </div>
+                      <div>
+                        Change Fail:{' '}
+                        <strong>
+                          {inspectedSquadDora.changeFailureRatePct}%
+                        </strong>
+                      </div>
+                      <div>
+                        MTTR:{' '}
+                        <strong>{inspectedSquadDora.mttrMinutes}m</strong>
+                      </div>
                     </div>
-                  </Card>
-                  <Card className="idp-kpi-card">
-                    <div className="idp-kpi-label">Lead Time</div>
-                    <div className="idp-kpi-value" style={{ fontSize: 16 }}>
-                      {inspectedSquadDora.leadTimeHours}h
-                    </div>
-                  </Card>
-                  <Card className="idp-kpi-card">
-                    <div className="idp-kpi-label">Change Failure</div>
-                    <div className="idp-kpi-value" style={{ fontSize: 16 }}>
-                      {inspectedSquadDora.changeFailureRatePct}%
-                    </div>
-                  </Card>
-                  <Card className="idp-kpi-card">
-                    <div className="idp-kpi-label">MTTR</div>
-                    <div className="idp-kpi-value" style={{ fontSize: 16 }}>
-                      {inspectedSquadDora.mttrMinutes}m
-                    </div>
-                  </Card>
-                </div>
+                  </SectionCard>
+                </Section>
               )}
 
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  icon="filter"
-                  onClick={() => {
-                    setSquadFilter(inspectedSquad.slug);
-                    setInspector(null);
-                  }}
-                >
-                  Filter Grid to Squad
-                </Button>
-                <RouterLink
-                  to={`/catalog/default/group/${inspectedSquad.slug}`}
-                  style={{ textDecoration: 'none' }}
-                >
-                  <Button size="small" variant="outlined" endIcon="share">
-                    Catalog Group
-                  </Button>
-                </RouterLink>
-                {canWriteOrg && governanceApi && (
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    intent="danger"
-                    icon="trash"
-                    onClick={() => handleDeleteSquad(inspectedSquad.slug)}
-                  >
-                    Delete
-                  </Button>
-                )}
-              </div>
-
-              <Divider />
-
-              <div>
-                <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                  Cross-Functional Members ({inspectedSquad.members.length})
-                </div>
-                {canWriteOrg && governanceApi && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      gap: 6,
-                      marginBottom: 8,
-                    }}
-                  >
-                    <HTMLSelect
-                      fill
-                      value={addMemberUserSlug}
-                      onChange={e => setAddMemberUserSlug(e.target.value)}
+              <Section
+                title={`Cross-Functional Roster (${inspectedSquad.members.length})`}
+                compact
+                className="idp-mb-12"
+              >
+                <SectionCard padded>
+                  {canWriteOrg && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: 6,
+                        marginBottom: 10,
+                        flexWrap: 'wrap',
+                      }}
                     >
-                      <option value="">Add person to squad...</option>
-                      {graph.people.map(p => (
-                        <option key={p.userSlug} value={p.userSlug}>
-                          [{p.functionalDivisionCode}] {p.displayName}
-                        </option>
+                      <HTMLSelect
+                        value={addMemberUserSlug}
+                        onChange={e => setAddMemberUserSlug(e.target.value)}
+                        style={{ flex: 1 }}
+                      >
+                        <option value="">Select person to add...</option>
+                        {graph.people.map(p => (
+                          <option key={p.userSlug} value={p.userSlug}>
+                            {p.displayName} ({p.functionalDivisionCode})
+                          </option>
+                        ))}
+                      </HTMLSelect>
+                      <HTMLSelect
+                        value={addMemberRole}
+                        onChange={e =>
+                          setAddMemberRole(e.target.value as OrgMemberRole)
+                        }
+                      >
+                        <option value="member">member</option>
+                        <option value="squad_lead">squad_lead</option>
+                        <option value="tech_lead">tech_lead</option>
+                        <option value="contributor">contributor</option>
+                      </HTMLSelect>
+                      <Button
+                        intent="primary"
+                        small
+                        text="Add"
+                        disabled={!addMemberUserSlug || busy}
+                        onClick={() =>
+                          handleUpsertSquadMember(
+                            inspectedSquad.slug,
+                            addMemberUserSlug,
+                            addMemberRole,
+                          )
+                        }
+                      />
+                    </div>
+                  )}
+                  <HTMLTable compact striped style={{ width: '100%' }}>
+                    <tbody>
+                      {inspectedSquad.members.map(m => (
+                        <tr key={m.userSlug}>
+                          <td>
+                            <Tag
+                              minimal
+                              intent={divisionTagIntent(m.functionalDivisionColor)}
+                            >
+                              {m.functionalDivisionCode}
+                            </Tag>{' '}
+                            <button
+                              type="button"
+                              className="idp-entity-btn"
+                              style={{ color: 'var(--idp-fg-primary)' }}
+                              onClick={() =>
+                                setInspector({
+                                  kind: 'person',
+                                  userSlug: m.userSlug,
+                                })
+                              }
+                            >
+                              {m.displayName}
+                            </button>
+                          </td>
+                          <td>
+                            <Tag minimal>{m.memberRole}</Tag>
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            {canWriteOrg && (
+                              <Button
+                                minimal
+                                small
+                                intent="danger"
+                                icon="cross"
+                                onClick={() =>
+                                  handleRemoveSquadMember(
+                                    inspectedSquad.slug,
+                                    m.userSlug,
+                                  )
+                                }
+                              />
+                            )}
+                          </td>
+                        </tr>
                       ))}
-                    </HTMLSelect>
-                    <HTMLSelect
-                      value={addMemberRole}
-                      onChange={e =>
-                        setAddMemberRole(e.target.value as OrgMemberRole)
-                      }
-                    >
-                      <option value="member">member</option>
-                      <option value="squad_lead">squad_lead</option>
-                      <option value="tech_lead">tech_lead</option>
-                      <option value="contributor">contributor</option>
-                    </HTMLSelect>
+                    </tbody>
+                  </HTMLTable>
+                </SectionCard>
+              </Section>
+
+              {canWriteOrg && (
+                <>
+                  <Divider />
+                  <div style={{ marginTop: 12, textAlign: 'right' }}>
                     <Button
-                      size="small"
-                      intent="primary"
-                      icon="plus"
-                      disabled={!addMemberUserSlug || busy}
-                      onClick={() =>
-                        handleUpsertSquadMember(
-                          inspectedSquad.slug,
-                          addMemberUserSlug,
-                          addMemberRole,
-                        )
-                      }
+                      intent="danger"
+                      minimal
+                      icon="trash"
+                      text="Delete Squad"
+                      disabled={busy}
+                      onClick={() => handleDeleteSquad(inspectedSquad.slug)}
                     />
                   </div>
-                )}
-
-                <div className="idp-ultorg-sublist">
-                  {inspectedSquad.members.map(m => (
-                    <div key={m.userSlug} className="idp-ultorg-subrow">
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 6,
-                        }}
-                      >
-                        <Tag
-                          minimal
-                          intent={divisionIntent(m.functionalDivisionCode)}
-                        >
-                          {m.functionalDivisionCode}
-                        </Tag>
-                        <button
-                          type="button"
-                          className="idp-entity-btn"
-                          onClick={() =>
-                            setInspector({
-                              kind: 'person',
-                              userSlug: m.userSlug,
-                            })
-                          }
-                        >
-                          {m.displayName}
-                        </button>
-                      </div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 4,
-                        }}
-                      >
-                        <Tag minimal intent={roleBadgeIntent(m.memberRole)}>
-                          {m.memberRole}
-                        </Tag>
-                        {canWriteOrg && governanceApi && (
-                          <Button
-                            size="small"
-                            variant="minimal"
-                            intent="danger"
-                            icon="cross"
-                            onClick={() =>
-                              handleRemoveSquadMember(
-                                inspectedSquad.slug,
-                                m.userSlug,
-                              )
-                            }
-                          />
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+                </>
+              )}
+            </>
           )}
 
           {inspectedPerson && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="idp-kv-grid">
-                <div className="idp-kv-key">User Slug</div>
-                <div className="idp-kv-val idp-mono">
-                  {inspectedPerson.userSlug}
+            <>
+              <div style={{ marginBottom: 12 }}>
+                <div className="idp-text-muted" style={{ fontSize: 12 }}>
+                  {inspectedPerson.email ?? inspectedPerson.userSlug}
                 </div>
-                <div className="idp-kv-key">Email</div>
-                <div className="idp-kv-val">{inspectedPerson.email || '—'}</div>
-                <div className="idp-kv-key">Primary Division</div>
-                <div className="idp-kv-val">
+                <div style={{ marginTop: 6 }}>
                   <Tag
-                    minimal
-                    intent={divisionIntent(
-                      inspectedPerson.functionalDivisionCode,
+                    intent={divisionTagIntent(
+                      inspectedPerson.functionalDivisionColor,
                     )}
                   >
-                    {inspectedPerson.functionalDivisionCode} ·{' '}
+                    {inspectedPerson.functionalDivisionCode} —{' '}
                     {inspectedPerson.functionalDivisionTitle}
                   </Tag>
                 </div>
-                <div className="idp-kv-key">Entra SSO</div>
-                <div className="idp-kv-val">
-                  {inspectedPerson.entraOid ? 'Linked' : 'Pending JIT'}
-                </div>
               </div>
 
-              {canWriteOrg && governanceApi && (
-                <>
-                  <Divider />
-                  <FormGroup label="Primary Functional Division (Stored in DB)">
+              <Section title="Profile & Functional Division" compact className="idp-mb-12">
+                <SectionCard padded>
+                  <FormGroup label="Primary Functional Division (DB)">
                     <HTMLSelect
                       fill
                       value={personDivisionDraft}
+                      disabled={!canWriteOrg}
                       onChange={e => setPersonDivisionDraft(e.target.value)}
                     >
-                      <option value="">— Unassigned Division —</option>
+                      <option value="">Unassigned</option>
                       {graph.divisions.map(d => (
                         <option key={d.slug} value={d.slug}>
-                          {d.code} · {d.title}
+                          {d.code} — {d.title}
                         </option>
                       ))}
                     </HTMLSelect>
@@ -2496,330 +2714,345 @@ export const SquadHubPage = () => {
                   <FormGroup label="GitLab Username">
                     <InputGroup
                       value={personGitlabDraft}
+                      disabled={!canWriteOrg}
                       onChange={e => setPersonGitlabDraft(e.target.value)}
                       placeholder="e.g. alice.nguyen"
                     />
                   </FormGroup>
                   <Switch
+                    label="Account enabled"
                     checked={personEnabledDraft}
+                    disabled={!canWriteOrg}
                     onChange={e =>
                       setPersonEnabledDraft(e.currentTarget.checked)
                     }
-                    label="Account Enabled"
                   />
-                  <Button
-                    size="small"
-                    intent="primary"
-                    icon="floppy-disk"
-                    disabled={busy}
-                    onClick={() => handleSavePersonDrawer(inspectedPerson)}
-                  >
-                    Save Person Profile
-                  </Button>
-                </>
-              )}
+                  {canWriteOrg && (
+                    <Button
+                      intent="primary"
+                      text="Save Profile"
+                      loading={busy}
+                      onClick={() => handleSavePersonDrawer(inspectedPerson)}
+                    />
+                  )}
+                </SectionCard>
+              </Section>
 
-              <Divider />
+              <Section
+                title={`Vertical Squad Memberships (${inspectedPerson.allocations.length})`}
+                compact
+              >
+                <SectionCard padded>
+                  {canWriteOrg && (
+                    <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+                      <HTMLSelect
+                        value={personSquadToAdd}
+                        onChange={e => setPersonSquadToAdd(e.target.value)}
+                        style={{ flex: 1 }}
+                      >
+                        <option value="">Assign to squad...</option>
+                        {graph.squads.map(s => (
+                          <option key={s.slug} value={s.slug}>
+                            {s.title}
+                          </option>
+                        ))}
+                      </HTMLSelect>
+                      <HTMLSelect
+                        value={personRoleToAdd}
+                        onChange={e =>
+                          setPersonRoleToAdd(e.target.value as OrgMemberRole)
+                        }
+                      >
+                        <option value="member">member</option>
+                        <option value="squad_lead">squad_lead</option>
+                        <option value="tech_lead">tech_lead</option>
+                        <option value="contributor">contributor</option>
+                      </HTMLSelect>
+                      <Button
+                        intent="primary"
+                        small
+                        text="Assign"
+                        disabled={!personSquadToAdd || busy}
+                        onClick={() =>
+                          handleUpsertSquadMember(
+                            personSquadToAdd,
+                            inspectedPerson.userSlug,
+                            personRoleToAdd,
+                          )
+                        }
+                      />
+                    </div>
+                  )}
+                  {inspectedPerson.allocations.length === 0 ? (
+                    <div className="idp-text-muted" style={{ fontSize: 12 }}>
+                      Not assigned to any vertical squad (bench).
+                    </div>
+                  ) : (
+                    <HTMLTable compact striped style={{ width: '100%' }}>
+                      <tbody>
+                        {inspectedPerson.allocations.map(a => (
+                          <tr key={a.squadSlug}>
+                            <td>{a.squadTitle}</td>
+                            <td>
+                              <Tag minimal>{a.memberRole}</Tag>
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              {canWriteOrg && (
+                                <Button
+                                  minimal
+                                  small
+                                  intent="danger"
+                                  icon="cross"
+                                  onClick={() =>
+                                    handleRemoveSquadMember(
+                                      a.squadSlug,
+                                      inspectedPerson.userSlug,
+                                    )
+                                  }
+                                />
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </HTMLTable>
+                  )}
+                </SectionCard>
+              </Section>
+            </>
+          )}
 
-              <div>
-                <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                  Vertical Squad Allocations ({inspectedPerson.allocations.length})
+          {inspectedProject && (
+            <>
+              <div style={{ marginBottom: 12 }}>
+                <div className="idp-mono idp-text-muted" style={{ fontSize: 12 }}>
+                  {inspectedProject.slug}
                 </div>
-                {canWriteOrg && governanceApi && (
-                  <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+                {inspectedProject.projectPath && (
+                  <div className="idp-mono" style={{ fontSize: 12, marginTop: 4 }}>
+                    {inspectedProject.projectPath}
+                  </div>
+                )}
+                <div style={{ marginTop: 10 }}>
+                  <RouterLink
+                    to={`/catalog/default/component/${inspectedProject.slug}`}
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <Button intent="primary" small icon="share" text="Open in Catalog" />
+                  </RouterLink>
+                </div>
+              </div>
+
+              <Section title="Ownership & System (Inline FK)" compact className="idp-mb-12">
+                <SectionCard padded>
+                  <FormGroup label="Owner Squad">
                     <HTMLSelect
                       fill
-                      value={personSquadToAdd}
-                      onChange={e => setPersonSquadToAdd(e.target.value)}
+                      value={inspectedProject.ownerSquadSlug ?? ''}
+                      disabled={!canWriteOwnership || busy}
+                      onChange={e =>
+                        handleInlineProjectReassign(
+                          inspectedProject,
+                          e.target.value,
+                        )
+                      }
                     >
-                      <option value="">Assign to squad...</option>
+                      <option value="">Unassigned</option>
                       {graph.squads.map(sq => (
                         <option key={sq.slug} value={sq.slug}>
                           {sq.title}
                         </option>
                       ))}
                     </HTMLSelect>
+                  </FormGroup>
+                  <FormGroup label="Architecture System">
                     <HTMLSelect
-                      value={personRoleToAdd}
-                      onChange={e =>
-                        setPersonRoleToAdd(e.target.value as OrgMemberRole)
+                      fill
+                      value={
+                        inspectedProject.systemSlug &&
+                        inspectedProject.systemSlug !== UNASSIGNED_SYSTEM_SLUG
+                          ? inspectedProject.systemSlug
+                          : ''
                       }
-                    >
-                      <option value="member">member</option>
-                      <option value="squad_lead">squad_lead</option>
-                      <option value="tech_lead">tech_lead</option>
-                      <option value="contributor">contributor</option>
-                    </HTMLSelect>
-                    <Button
-                      size="small"
-                      intent="primary"
-                      icon="plus"
-                      disabled={!personSquadToAdd || busy}
-                      onClick={() =>
-                        handleUpsertSquadMember(
-                          personSquadToAdd,
-                          inspectedPerson.userSlug,
-                          personRoleToAdd,
+                      disabled={!canWriteOwnership || busy}
+                      onChange={e =>
+                        handleInlineProjectReassign(
+                          inspectedProject,
+                          inspectedProject.ownerSquadSlug ?? '',
+                          e.target.value || null,
                         )
                       }
-                    />
-                  </div>
-                )}
-
-                <div className="idp-ultorg-sublist">
-                  {inspectedPerson.allocations.map(a => (
-                    <div key={a.squadSlug} className="idp-ultorg-subrow">
-                      <button
-                        type="button"
-                        className="idp-entity-btn"
-                        onClick={() =>
-                          setInspector({ kind: 'squad', slug: a.squadSlug })
-                        }
-                      >
-                        {a.squadTitle}
-                      </button>
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <Tag minimal intent={roleBadgeIntent(a.memberRole)}>
-                          {a.memberRole}
-                        </Tag>
-                        {canWriteOrg && governanceApi && (
-                          <Button
-                            size="small"
-                            variant="minimal"
-                            intent="danger"
-                            icon="cross"
-                            onClick={() =>
-                              handleRemoveSquadMember(
-                                a.squadSlug,
-                                inspectedPerson.userSlug,
-                              )
-                            }
-                          />
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {inspectedProject && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="idp-kv-grid">
-                <div className="idp-kv-key">Component</div>
-                <div className="idp-kv-val idp-mono">
-                  {inspectedProject.slug}
-                </div>
-                <div className="idp-kv-key">System</div>
-                <div className="idp-kv-val">{inspectedProject.systemTitle}</div>
-                <div className="idp-kv-key">Owner Squad</div>
-                <div className="idp-kv-val">
-                  {inspectedProject.ownerSquadSlug ? (
-                    <button
-                      type="button"
-                      className="idp-entity-btn"
-                      onClick={() =>
-                        setInspector({
-                          kind: 'squad',
-                          slug: inspectedProject.ownerSquadSlug!,
-                        })
-                      }
                     >
-                      {inspectedProject.ownerSquadTitle}
-                    </button>
-                  ) : (
-                    <Tag minimal intent="warning">
-                      Unassigned
-                    </Tag>
-                  )}
-                </div>
-                <div className="idp-kv-key">GitLab Path</div>
-                <div className="idp-kv-val idp-mono">
-                  {inspectedProject.projectPath || '—'}
-                </div>
-                <div className="idp-kv-key">Provenance</div>
-                <div className="idp-kv-val">
-                  <Tag minimal>{inspectedProject.provenance}</Tag>
-                </div>
-                <div className="idp-kv-key">Provided APIs</div>
-                <div className="idp-kv-val">
-                  {inspectedProject.apiNames.length > 0
-                    ? inspectedProject.apiNames.join(', ')
-                    : '0'}
-                </div>
-              </div>
+                      <option value="">Unassigned</option>
+                      {graph.systems
+                        .filter(s => s.slug !== UNASSIGNED_SYSTEM_SLUG)
+                        .map(s => (
+                          <option key={s.slug} value={s.slug}>
+                            {s.title}
+                          </option>
+                        ))}
+                    </HTMLSelect>
+                  </FormGroup>
+                </SectionCard>
+              </Section>
 
-              <div style={{ display: 'flex', gap: 8 }}>
-                <RouterLink
-                  to={`/catalog/default/component/${inspectedProject.slug}`}
-                  style={{ textDecoration: 'none' }}
-                >
-                  <Button size="small" intent="primary" endIcon="share">
-                    Open Catalog Entity
-                  </Button>
-                </RouterLink>
-                {canWriteOwnership && governanceApi && (
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    icon="endorsed"
-                    onClick={() => openClaimModal(inspectedProject)}
-                  >
-                    {inspectedProject.isUnmatched
-                      ? 'Claim Squad Ownership'
-                      : 'Reassign Squad'}
-                  </Button>
-                )}
-              </div>
-            </div>
+              <Section
+                title={`Provided APIs (${inspectedProject.apiNames.length})`}
+                compact
+              >
+                <SectionCard padded>
+                  {inspectedProject.apiNames.length === 0 ? (
+                    <span className="idp-text-muted" style={{ fontSize: 12 }}>
+                      No APIs linked.
+                    </span>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {inspectedProject.apiNames.map(api => (
+                        <Tag key={api} minimal intent="primary">
+                          {api}
+                        </Tag>
+                      ))}
+                    </div>
+                  )}
+                </SectionCard>
+              </Section>
+            </>
           )}
         </div>
       </Drawer>
 
-      {/* DIALOG 1: DB FUNCTIONAL DIVISIONS MANAGER */}
+      {/* =====================================================================
+          CRUD DIALOGS: Functional Divisions, Squad/Stream, System, Ownership Rule
+          =================================================================== */}
       <Dialog
         isOpen={divisionsDialogOpen}
         onClose={() => setDivisionsDialogOpen(false)}
-        title="Manage Functional Divisions (Stored in DB)"
-        style={{ width: 620 }}
+        title="Functional Divisions (Database Registry)"
+        style={{ width: 640 }}
       >
         <DialogBody>
-          <p
-            style={{
-              marginTop: 0,
-              fontSize: 12,
-              color: 'var(--idp-fg-secondary)',
-            }}
-          >
-            Each person belongs to one primary functional division (horizontal
-            craft home), while collaborating across vertical squads.
+          <p className="idp-text-muted" style={{ fontSize: 12, marginTop: 0 }}>
+            Functional divisions are managed in the database. Each person
+            belongs to one primary functional division while collaborating
+            across vertical squads.
           </p>
-          <div className="idp-table-wrap" style={{ marginBottom: 12 }}>
-            <HTMLTable compact striped>
-              <thead>
-                <tr>
-                  <th>Order</th>
-                  <th>Code</th>
-                  <th>Title</th>
-                  <th>Slug</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {graph.divisions.map(d => (
-                  <tr key={d.slug}>
-                    <td>{d.displayOrder}</td>
-                    <td>
-                      <Tag minimal intent={divisionIntent(d.code)}>
-                        {d.code}
-                      </Tag>
-                    </td>
-                    <td>{d.title}</td>
-                    <td className="idp-mono">{d.slug}</td>
-                    <td style={{ textAlign: 'right' }}>
+          <HTMLTable compact striped bordered style={{ width: '100%' }}>
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Title</th>
+                <th>Order</th>
+                <th>Slug</th>
+                <th style={{ width: 60 }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {graph.divisions.map(d => (
+                <tr key={d.slug}>
+                  <td>
+                    <Tag intent={divisionTagIntent(d.color)}>{d.code}</Tag>
+                  </td>
+                  <td>{d.title}</td>
+                  <td>{d.displayOrder}</td>
+                  <td className="idp-mono">{d.slug}</td>
+                  <td>
+                    {canWriteOrg && (
                       <Button
-                        size="small"
-                        variant="minimal"
-                        icon="edit"
-                        onClick={() =>
-                          setDivDraft({
-                            slug: d.slug,
-                            code: d.code,
-                            title: d.title,
-                            description: d.description ?? '',
-                            displayOrder: d.displayOrder,
-                          })
-                        }
-                      />
-                      <Button
-                        size="small"
-                        variant="minimal"
+                        minimal
+                        small
                         intent="danger"
                         icon="trash"
-                        aria-label={`Delete division ${d.code}`}
+                        aria-label={`Delete division ${d.slug}`}
                         onClick={() => handleDeleteFunctionalDivision(d.slug)}
                       />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </HTMLTable>
-          </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </HTMLTable>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '90px 1fr 80px',
-              gap: 8,
-            }}
-          >
-            <FormGroup label="Code">
-              <InputGroup
-                placeholder="e.g. SEC"
-                value={divDraft.code}
-                onChange={e =>
-                  setDivDraft(d => ({ ...d, code: e.target.value }))
-                }
+          {canWriteOrg && (
+            <div style={{ marginTop: 14 }}>
+              <Divider />
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '90px 1fr 110px 80px',
+                  gap: 8,
+                  marginTop: 12,
+                }}
+              >
+                <FormGroup label="Code">
+                  <InputGroup
+                    placeholder="Short code"
+                    value={divDraft.code}
+                    onChange={e =>
+                      setDivDraft({ ...divDraft, code: e.target.value })
+                    }
+                  />
+                </FormGroup>
+                <FormGroup label="Division Title">
+                  <InputGroup
+                    placeholder="Division name"
+                    value={divDraft.title}
+                    onChange={e =>
+                      setDivDraft({ ...divDraft, title: e.target.value })
+                    }
+                  />
+                </FormGroup>
+                <FormGroup label="Badge Color">
+                  <HTMLSelect
+                    fill
+                    value={divDraft.color}
+                    onChange={e =>
+                      setDivDraft({ ...divDraft, color: e.target.value })
+                    }
+                  >
+                    <option value="none">Neutral</option>
+                    <option value="primary">Blue</option>
+                    <option value="success">Green</option>
+                    <option value="warning">Amber</option>
+                    <option value="danger">Red</option>
+                  </HTMLSelect>
+                </FormGroup>
+                <FormGroup label="Order">
+                  <InputGroup
+                    type="number"
+                    value={String(divDraft.displayOrder)}
+                    onChange={e =>
+                      setDivDraft({
+                        ...divDraft,
+                        displayOrder: Number(e.target.value) || 0,
+                      })
+                    }
+                  />
+                </FormGroup>
+              </div>
+              <Button
+                intent="primary"
+                icon="plus"
+                text="Add / Update Division"
+                disabled={!divDraft.title.trim() || busy}
+                onClick={handleSaveFunctionalDivision}
               />
-            </FormGroup>
-            <FormGroup label="Division Title">
-              <InputGroup
-                placeholder="e.g. Cyber Security & AppSec"
-                value={divDraft.title}
-                onChange={e =>
-                  setDivDraft(d => ({ ...d, title: e.target.value }))
-                }
-              />
-            </FormGroup>
-            <FormGroup label="Order">
-              <InputGroup
-                type="number"
-                value={String(divDraft.displayOrder)}
-                onChange={e =>
-                  setDivDraft(d => ({
-                    ...d,
-                    displayOrder: Number(e.target.value) || 100,
-                  }))
-                }
-              />
-            </FormGroup>
-          </div>
-          <FormGroup label="Description (optional)">
-            <InputGroup
-              value={divDraft.description}
-              onChange={e =>
-                setDivDraft(d => ({ ...d, description: e.target.value }))
-              }
-            />
-          </FormGroup>
+            </div>
+          )}
         </DialogBody>
         <DialogFooter
           actions={
-            <Fragment>
-              <Button
-                variant="outlined"
-                onClick={() => setDivisionsDialogOpen(false)}
-              >
-                Close
-              </Button>
-              <Button
-                intent="primary"
-                disabled={!divDraft.title.trim() || busy}
-                onClick={handleSaveFunctionalDivision}
-              >
-                Save Division to DB
-              </Button>
-            </Fragment>
+            <Button
+              text="Close"
+              onClick={() => setDivisionsDialogOpen(false)}
+            />
           }
         />
       </Dialog>
 
-      {/* DIALOG 2: CREATE / EDIT VERTICAL SQUAD OR VALUE STREAM */}
       <Dialog
         isOpen={unitDialogOpen}
         onClose={() => setUnitDialogOpen(false)}
-        title="New Vertical Squad / Value Stream"
+        title="Create Vertical Squad or Stream"
       >
         <DialogBody>
           <FormGroup label="Unit Type">
@@ -2827,114 +3060,134 @@ export const SquadHubPage = () => {
               fill
               value={unitDraft.unitType}
               onChange={e =>
-                setUnitDraft(d => ({
-                  ...d,
+                setUnitDraft({
+                  ...unitDraft,
                   unitType: e.target.value as OrgUnitType,
-                }))
+                })
               }
             >
-              <option value="squad">Vertical Squad (Cross-Functional)</option>
-              <option value="stream">Value Stream / Tribe Grouping</option>
+              <option value="squad">Vertical Squad</option>
+              <option value="stream">Value Stream / Tribe</option>
+              <option value="division">Org Division</option>
+              <option value="department">Department</option>
             </HTMLSelect>
           </FormGroup>
           <FormGroup label="Title">
             <InputGroup
-              placeholder="e.g. Payments & Transfers"
               value={unitDraft.title}
               onChange={e =>
-                setUnitDraft(d => ({ ...d, title: e.target.value }))
+                setUnitDraft({ ...unitDraft, title: e.target.value })
               }
+              placeholder="e.g. Payment Platform Squad"
             />
           </FormGroup>
-          <FormGroup label="Parent Value Stream (optional)">
-            <HTMLSelect
-              fill
-              value={unitDraft.parentSlug}
+          <FormGroup label="Slug (optional)">
+            <InputGroup
+              value={unitDraft.slug}
               onChange={e =>
-                setUnitDraft(d => ({ ...d, parentSlug: e.target.value }))
+                setUnitDraft({ ...unitDraft, slug: e.target.value })
               }
-            >
-              <option value="">— None —</option>
-              {graph.streams.map(st => (
-                <option key={st.slug} value={st.slug}>
-                  {st.title}
-                </option>
-              ))}
-            </HTMLSelect>
+              placeholder="auto-generated from title"
+            />
           </FormGroup>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <FormGroup label="GitLab Group Path">
-              <InputGroup
-                placeholder="banking/payments"
-                value={unitDraft.gitlabGroupPath}
+          {unitDraft.unitType === 'squad' && (
+            <FormGroup label="Parent Stream / Org Unit">
+              <HTMLSelect
+                fill
+                value={unitDraft.parentSlug}
                 onChange={e =>
-                  setUnitDraft(d => ({
-                    ...d,
-                    gitlabGroupPath: e.target.value,
-                  }))
+                  setUnitDraft({ ...unitDraft, parentSlug: e.target.value })
                 }
-              />
+              >
+                <option value="">None (Independent Squad)</option>
+                {graph.streams.map(st => (
+                  <option key={st.slug} value={st.slug}>
+                    {st.title}
+                  </option>
+                ))}
+              </HTMLSelect>
             </FormGroup>
-            <FormGroup label="Jira Project Key">
-              <InputGroup
-                placeholder="PAY"
-                value={unitDraft.jiraProjectKey}
-                onChange={e =>
-                  setUnitDraft(d => ({
-                    ...d,
-                    jiraProjectKey: e.target.value,
-                  }))
-                }
-              />
-            </FormGroup>
-          </div>
+          )}
+          <FormGroup label="GitLab Group Path">
+            <InputGroup
+              value={unitDraft.gitlabGroupPath}
+              onChange={e =>
+                setUnitDraft({
+                  ...unitDraft,
+                  gitlabGroupPath: e.target.value,
+                })
+              }
+              placeholder="e.g. banking/payments"
+            />
+          </FormGroup>
+          <FormGroup label="Jira Project Key">
+            <InputGroup
+              value={unitDraft.jiraProjectKey}
+              onChange={e =>
+                setUnitDraft({ ...unitDraft, jiraProjectKey: e.target.value })
+              }
+              placeholder="e.g. PAY"
+            />
+          </FormGroup>
         </DialogBody>
         <DialogFooter
           actions={
-            <Fragment>
-              <Button
-                variant="outlined"
-                onClick={() => setUnitDialogOpen(false)}
-              >
-                Cancel
-              </Button>
+            <>
+              <Button text="Cancel" onClick={() => setUnitDialogOpen(false)} />
               <Button
                 intent="primary"
+                text="Save"
                 disabled={!unitDraft.title.trim() || busy}
                 onClick={handleSaveOrgUnit}
-              >
-                Save
-              </Button>
-            </Fragment>
+              />
+            </>
           }
         />
       </Dialog>
 
-      {/* DIALOG 3: NEW SYSTEM */}
       <Dialog
         isOpen={systemDialogOpen}
         onClose={() => setSystemDialogOpen(false)}
-        title="Register / Update Architecture System"
+        title="Create Architecture System"
       >
         <DialogBody>
           <FormGroup label="System Title">
             <InputGroup
-              placeholder="e.g. Multi-Channel System (MCS)"
               value={systemDraft.title}
               onChange={e =>
-                setSystemDraft(d => ({ ...d, title: e.target.value }))
+                setSystemDraft({ ...systemDraft, title: e.target.value })
               }
+              placeholder="e.g. Core Payments"
             />
           </FormGroup>
-          <FormGroup label="Owner Vertical Squad">
+          <FormGroup label="Domain">
+            <HTMLSelect
+              fill
+              value={systemDraft.domainSlug}
+              onChange={e =>
+                setSystemDraft({ ...systemDraft, domainSlug: e.target.value })
+              }
+            >
+              <option value="">Unassigned Domain</option>
+              {graph.domains.map(d => (
+                <option key={d.slug} value={d.slug}>
+                  {d.title}
+                </option>
+              ))}
+            </HTMLSelect>
+          </FormGroup>
+          <FormGroup label="Owner Squad">
             <HTMLSelect
               fill
               value={systemDraft.ownerUnitSlug}
               onChange={e =>
-                setSystemDraft(d => ({ ...d, ownerUnitSlug: e.target.value }))
+                setSystemDraft({
+                  ...systemDraft,
+                  ownerUnitSlug: e.target.value,
+                })
               }
             >
-              <option value="">— Unassigned —</option>
+              <option value="">Unassigned</option>
               {graph.squads.map(sq => (
                 <option key={sq.slug} value={sq.slug}>
                   {sq.title}
@@ -2942,49 +3195,37 @@ export const SquadHubPage = () => {
               ))}
             </HTMLSelect>
           </FormGroup>
-          <FormGroup label="Domain">
-            <HTMLSelect
-              fill
-              value={systemDraft.domainSlug}
+          <FormGroup label="Description">
+            <InputGroup
+              value={systemDraft.description}
               onChange={e =>
-                setSystemDraft(d => ({ ...d, domainSlug: e.target.value }))
+                setSystemDraft({ ...systemDraft, description: e.target.value })
               }
-            >
-              <option value="">— None —</option>
-              {graph.domains.map(dom => (
-                <option key={dom.slug} value={dom.slug}>
-                  {dom.title}
-                </option>
-              ))}
-            </HTMLSelect>
+            />
           </FormGroup>
         </DialogBody>
         <DialogFooter
           actions={
-            <Fragment>
+            <>
               <Button
-                variant="outlined"
+                text="Cancel"
                 onClick={() => setSystemDialogOpen(false)}
-              >
-                Cancel
-              </Button>
+              />
               <Button
                 intent="primary"
+                text="Save System"
                 disabled={!systemDraft.title.trim() || busy}
                 onClick={handleSaveSystem}
-              >
-                Save System
-              </Button>
-            </Fragment>
+              />
+            </>
           }
         />
       </Dialog>
 
-      {/* DIALOG 4: NEW OWNERSHIP MAPPING RULE */}
       <Dialog
         isOpen={ruleDialogOpen}
         onClose={() => setRuleDialogOpen(false)}
-        title="New Ownership Mapping Rule"
+        title="Create Ownership Mapping Rule"
       >
         <DialogBody>
           <FormGroup label="Match Type">
@@ -2992,35 +3233,36 @@ export const SquadHubPage = () => {
               fill
               value={ruleDraft.matchType}
               onChange={e =>
-                setRuleDraft(d => ({
-                  ...d,
+                setRuleDraft({
+                  ...ruleDraft,
                   matchType: e.target.value as OwnershipMatchType,
-                }))
+                })
               }
             >
-              <option value="gitlab_path_glob">gitlab_path_glob</option>
-              <option value="exact_component">exact_component</option>
-              <option value="k8s_namespace">k8s_namespace</option>
+              <option value="gitlab_path_glob">GitLab Path Glob</option>
+              <option value="exact_component">Exact Component Slug</option>
+              <option value="component_prefix">Component Name Prefix</option>
+              <option value="gitlab_group">GitLab Group Prefix</option>
             </HTMLSelect>
           </FormGroup>
           <FormGroup label="Pattern">
             <InputGroup
-              placeholder="e.g. banking/payments/**"
               value={ruleDraft.pattern}
               onChange={e =>
-                setRuleDraft(d => ({ ...d, pattern: e.target.value }))
+                setRuleDraft({ ...ruleDraft, pattern: e.target.value })
               }
+              placeholder="e.g. banking/payments/**"
             />
           </FormGroup>
-          <FormGroup label="Owner Vertical Squad">
+          <FormGroup label="Owner Squad">
             <HTMLSelect
               fill
               value={ruleDraft.ownerUnitSlug}
               onChange={e =>
-                setRuleDraft(d => ({ ...d, ownerUnitSlug: e.target.value }))
+                setRuleDraft({ ...ruleDraft, ownerUnitSlug: e.target.value })
               }
             >
-              <option value="">— Select Squad —</option>
+              <option value="">Unassigned</option>
               {graph.squads.map(sq => (
                 <option key={sq.slug} value={sq.slug}>
                   {sq.title}
@@ -3028,15 +3270,15 @@ export const SquadHubPage = () => {
               ))}
             </HTMLSelect>
           </FormGroup>
-          <FormGroup label="Target System (optional)">
+          <FormGroup label="Target System">
             <HTMLSelect
               fill
               value={ruleDraft.systemSlug}
               onChange={e =>
-                setRuleDraft(d => ({ ...d, systemSlug: e.target.value }))
+                setRuleDraft({ ...ruleDraft, systemSlug: e.target.value })
               }
             >
-              <option value="">— Optional —</option>
+              <option value="">Unassigned</option>
               {graph.systems
                 .filter(s => s.slug !== UNASSIGNED_SYSTEM_SLUG)
                 .map(s => (
@@ -3046,83 +3288,30 @@ export const SquadHubPage = () => {
                 ))}
             </HTMLSelect>
           </FormGroup>
+          <FormGroup label="Priority (lower wins)">
+            <InputGroup
+              type="number"
+              value={String(ruleDraft.priority)}
+              onChange={e =>
+                setRuleDraft({
+                  ...ruleDraft,
+                  priority: Number(e.target.value) || 100,
+                })
+              }
+            />
+          </FormGroup>
         </DialogBody>
         <DialogFooter
           actions={
-            <Fragment>
-              <Button
-                variant="outlined"
-                onClick={() => setRuleDialogOpen(false)}
-              >
-                Cancel
-              </Button>
+            <>
+              <Button text="Cancel" onClick={() => setRuleDialogOpen(false)} />
               <Button
                 intent="primary"
+                text="Create Rule"
                 disabled={!ruleDraft.pattern.trim() || busy}
                 onClick={handleCreateRule}
-              >
-                Create Rule
-              </Button>
-            </Fragment>
-          }
-        />
-      </Dialog>
-
-      {/* DIALOG 5: CLAIM / REASSIGN PROJECT OWNER SQUAD */}
-      <Dialog
-        isOpen={Boolean(claimModalProject)}
-        onClose={() => setClaimModalProject(null)}
-        title={`Assign Squad Ownership · ${claimModalProject?.title ?? ''}`}
-      >
-        <DialogBody>
-          <FormGroup label="Owner Vertical Squad">
-            <HTMLSelect
-              fill
-              value={claimOwnerSquad}
-              onChange={e => setClaimOwnerSquad(e.target.value)}
-            >
-              <option value="">— Select Squad —</option>
-              {graph.squads.map(sq => (
-                <option key={sq.slug} value={sq.slug}>
-                  {sq.title}
-                </option>
-              ))}
-            </HTMLSelect>
-          </FormGroup>
-          <FormGroup label="Architecture System (optional)">
-            <HTMLSelect
-              fill
-              value={claimSystemSlug}
-              onChange={e => setClaimSystemSlug(e.target.value)}
-            >
-              <option value="">— Keep / Unset —</option>
-              {graph.systems
-                .filter(s => s.slug !== UNASSIGNED_SYSTEM_SLUG)
-                .map(s => (
-                  <option key={s.slug} value={s.slug}>
-                    {s.title}
-                  </option>
-                ))}
-            </HTMLSelect>
-          </FormGroup>
-        </DialogBody>
-        <DialogFooter
-          actions={
-            <Fragment>
-              <Button
-                variant="outlined"
-                onClick={() => setClaimModalProject(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                intent="primary"
-                disabled={!claimOwnerSquad || busy}
-                onClick={handleClaimProject}
-              >
-                Save Ownership
-              </Button>
-            </Fragment>
+              />
+            </>
           }
         />
       </Dialog>

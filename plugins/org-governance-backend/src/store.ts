@@ -59,6 +59,11 @@ export interface BuiltInRoleSeed {
   policies: Array<{ permissionName: string; effect: RbacPolicyEffect }>;
 }
 
+/**
+ * Initial seed rows inserted once when the `functional_divisions` table is
+ * first created. After creation, the database table is the sole source of
+ * truth — divisions can be renamed, recolored, added, or deleted freely.
+ */
 export const DEFAULT_FUNCTIONAL_DIVISIONS: ReadonlyArray<
   Omit<FunctionalDivisionRecord, 'updatedAt'>
 > = [
@@ -67,7 +72,7 @@ export const DEFAULT_FUNCTIONAL_DIVISIONS: ReadonlyArray<
     code: 'SA',
     title: 'Solution Architecture',
     description: 'Solution & enterprise architects aligned across delivery squads',
-    color: 'purple',
+    color: 'primary',
     displayOrder: 10,
   },
   {
@@ -75,7 +80,7 @@ export const DEFAULT_FUNCTIONAL_DIVISIONS: ReadonlyArray<
     code: 'BA',
     title: 'Business Analysis',
     description: 'Product & business analysts defining domain specifications',
-    color: 'gold',
+    color: 'warning',
     displayOrder: 20,
   },
   {
@@ -83,7 +88,7 @@ export const DEFAULT_FUNCTIONAL_DIVISIONS: ReadonlyArray<
     code: 'IT',
     title: 'Software Engineering (IT)',
     description: 'Backend, frontend, mobile, and integration software engineers',
-    color: 'blue',
+    color: 'none',
     displayOrder: 30,
   },
   {
@@ -91,7 +96,7 @@ export const DEFAULT_FUNCTIONAL_DIVISIONS: ReadonlyArray<
     code: 'QC',
     title: 'Quality Control & Assurance',
     description: 'Test automation, functional QA, and release verification',
-    color: 'green',
+    color: 'success',
     displayOrder: 40,
   },
   {
@@ -99,7 +104,7 @@ export const DEFAULT_FUNCTIONAL_DIVISIONS: ReadonlyArray<
     code: 'DEVOPS',
     title: 'Platform & DevOps',
     description: 'Platform engineering, CI/CD, Kubernetes, and SRE specialists',
-    color: 'orange',
+    color: 'danger',
     displayOrder: 50,
   },
 ];

@@ -749,9 +749,9 @@ export const OrgGovernancePage = () => {
                       marginBottom: 8,
                     }}
                   >
-                    Bind users (<code>user:default/alice</code>), vertical squads
-                    (<code>group:default/payments</code>), or horizontal
-                    functional divisions (<code>group:default/fn-qc</code>).
+                    Bind users (<code>user:default/&lt;user&gt;</code>), vertical squads
+                    (<code>group:default/&lt;squad&gt;</code>), or horizontal
+                    functional divisions (<code>group:default/fn-&lt;division&gt;</code>).
                   </div>
                   {canWriteRbac && (
                     <div
@@ -764,7 +764,7 @@ export const OrgGovernancePage = () => {
                       <InputGroup
                         fill
                         size="small"
-                        placeholder="group:default/fn-qc or user:default/..."
+                        placeholder="group:default/fn-<division> or user:default/..."
                         value={newSubjectRef}
                         onChange={e => setNewSubjectRef(e.target.value)}
                       />
