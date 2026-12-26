@@ -16,6 +16,7 @@ import { homeModule } from './modules/home';
 import { argocdModule } from './modules/argocd';
 import { vaultModule } from './modules/vault';
 import { grafanaModule } from './modules/grafana';
+import { kialiModule } from './modules/kiali';
 import { jiraModule } from './modules/jira';
 import { themeModule } from './modules/theme';
 import { diagnosticsModule } from './modules/diagnostics';
@@ -43,6 +44,7 @@ export default createApp({
     argocdModule,
     vaultModule,
     grafanaModule,
+    kialiModule,
     jiraModule,
     navModule,
     homeModule,

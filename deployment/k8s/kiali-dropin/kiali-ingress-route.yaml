@@ -1,0 +1,40 @@
+# Drop-in Edge VirtualService routing `/kiali` from `istio-ingress` to `kiali.support-tools`
+# Strips `X-Frame-Options` and injects `Content-Security-Policy: frame-ancestors` so Backstage
+# embeds Kiali cleanly at `/tools/kiali`.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: kiali-admin-ui-vs
+  namespace: istio-ingress
+  labels:
+    app.kubernetes.io/part-of: enterprise-istio-mesh
+    idp.internal/enterprise-layer: edge
+spec:
+  hosts:
+    - "*"
+  gateways:
+    - enterprise-edge-gateway
+  http:
+    - name: kiali-ui-and-api
+      match:
+        - uri:
+            prefix: /kiali
+      route:
+        - destination:
+            host: kiali.support-tools.svc.cluster.local
+            port:
+              number: 20001
+          headers:
+            response:
+              remove:
+                - X-Frame-Options
+                - x-frame-options
+              set:
+                Content-Security-Policy: "frame-ancestors 'self' http://localhost:3000 http://localhost:7007 https://*.org.vn"
+    - name: kiali-root-redirect-on-20001
+      match:
+        - port: 20001
+          uri:
+            exact: /
+      redirect:
+        uri: /kiali/

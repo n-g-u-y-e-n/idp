@@ -1,0 +1,132 @@
+# Shared Entry / Edge Gateway & VirtualServices in `istio-ingress`
+# Serves:
+#   1. uat-api.org.vn (Channel APIs, Keycloak /auth, and Admin UIs including /kiali) on :8080
+#   2. Dedicated localhost Kiali framing listener on :20001 (strips X-Frame-Options and adds
+#      CSP frame-ancestors so Backstage embeds Kiali seamlessly at http://localhost:20001/kiali)
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: enterprise-edge-gateway
+  namespace: istio-ingress
+  labels:
+    app.kubernetes.io/part-of: enterprise-istio-mesh
+    idp.internal/enterprise-layer: edge
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 8080
+        name: http-uat-edge
+        protocol: HTTP
+      hosts:
+        - "*"
+    - port:
+        number: 20001
+        name: http-kiali-embed
+        protocol: HTTP
+      hosts:
+        - "*"
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: kiali-admin-ui-vs
+  namespace: istio-ingress
+  labels:
+    app.kubernetes.io/part-of: enterprise-istio-mesh
+    idp.internal/enterprise-layer: edge
+spec:
+  hosts:
+    - "*"
+  gateways:
+    - enterprise-edge-gateway
+  http:
+    - name: kiali-ui-and-api
+      match:
+        - uri:
+            prefix: /kiali
+      route:
+        - destination:
+            host: kiali.support-tools.svc.cluster.local
+            port:
+              number: 20001
+          headers:
+            response:
+              remove:
+                - X-Frame-Options
+                - x-frame-options
+              set:
+                Content-Security-Policy: "frame-ancestors 'self' http://localhost:3000 http://localhost:7007 https://*.org.vn"
+    - name: kiali-root-redirect-on-20001
+      match:
+        - port: 20001
+          uri:
+            exact: /
+      redirect:
+        uri: /kiali/
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: uat-api-edge-vs
+  namespace: istio-ingress
+  labels:
+    app.kubernetes.io/part-of: enterprise-istio-mesh
+    idp.internal/enterprise-layer: edge
+spec:
+  hosts:
+    - "*"
+  gateways:
+    - enterprise-edge-gateway
+  http:
+    - name: open-banking-channel
+      match:
+        - port: 8080
+          uri:
+            prefix: /api/open-banking
+      route:
+        - destination:
+            host: open-banking-gateway-api.open-banking-hub.svc.cluster.local
+            port:
+              number: 8080
+    - name: payment-orchestration-channel
+      match:
+        - port: 8080
+          uri:
+            prefix: /api/payments
+      route:
+        - destination:
+            host: payment-orchestrator-api.payment-orchestration.svc.cluster.local
+            port:
+              number: 8080
+    - name: mcs-channel
+      match:
+        - port: 8080
+          uri:
+            prefix: /api/mcs
+      route:
+        - destination:
+            host: mcs-transfer-bff.org-new-mcs.svc.cluster.local
+            port:
+              number: 8080
+    - name: retail-squad-channel
+      match:
+        - port: 8080
+          uri:
+            prefix: /api/retail
+      route:
+        - destination:
+            host: retail-loan-bff.org-retail-squad.svc.cluster.local
+            port:
+              number: 8080
+    - name: keycloak-identity
+      match:
+        - port: 8080
+          uri:
+            prefix: /auth
+      route:
+        - destination:
+            host: keycloak-sso.keycloak.svc.cluster.local
+            port:
+              number: 8080

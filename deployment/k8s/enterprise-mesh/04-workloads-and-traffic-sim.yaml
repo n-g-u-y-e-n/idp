@@ -1,0 +1,1328 @@
+# Representative Microservices, Argo CD Applications, & Continuous Multi-Layer Traffic Simulation
+# across the 6 Enterprise Architectural Layers.
+#
+# End-to-End Request Cascade:
+#   istio-ingress (:8080)
+#     ├── /api/payments     -> payment-orchestrator-api (payment-orchestration)
+#     │                          -> payment-domain-composite (composite-domain [Waypoint])
+#     │                               -> core-ledger-atomic (atomic-layer [Waypoint])
+#     │                                    -> cpd-cp4i.internal.org.vn:8080 & postgres.internal.org.vn:5432
+#     ├── /api/open-banking -> open-banking-gateway-api (open-banking-hub)
+#     │                          -> customer-360-composite (composite-customer [Waypoint])
+#     │                               -> party-reference-atomic (atomic-layer [Waypoint])
+#     │                                    -> cpd-cp4i.internal.org.vn:8080
+#     ├── /api/mcs          -> mcs-transfer-bff (org-new-mcs) -> payment-domain-composite
+#     ├── /api/retail       -> retail-loan-bff (org-retail-squad) -> customer-360-composite
+#     └── /auth             -> keycloak-sso (keycloak [Unmeshed])
+#
+#   DevEx / AI Sidecar Flow:
+#     backstage-portal-probe (support-tools [Sidecar])
+#       ├── -> mcp-postgres-server (mcp [Sidecar]) -> postgres.internal.org.vn:5432
+#       └── -> payment-domain-composite (composite-domain [Waypoint] GET /healthz)
+---
+# ============================================================================
+# LAYER 2: Channel / Orchestration Workloads
+# ============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: open-banking-gateway-api
+  namespace: open-banking-hub
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: open-banking-gateway-api-nginx
+  namespace: open-banking-hub
+  labels:
+    app: open-banking-gateway-api
+    backstage.io/kubernetes-id: open-banking-gateway-api
+data:
+  default.conf: |
+    log_format trace_fmt '$time_iso8601 level=INFO service=open-banking-gateway-api ns=open-banking-hub method=$request_method uri=$request_uri status=$status x-request-id=$http_x_request_id rt=$request_time';
+    server {
+      listen 8080;
+      access_log /dev/stdout trace_fmt;
+      resolver kube-dns.kube-system.svc.cluster.local valid=10s;
+      location /healthz {
+        return 200 '{"service":"open-banking-gateway-api","layer":"channel","status":"UP"}\n';
+      }
+      location / {
+        set $upstream http://customer-360-composite.composite-customer.svc.cluster.local:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header x-request-id $http_x_request_id;
+        proxy_pass $upstream;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: open-banking-gateway-api
+  namespace: open-banking-hub
+  labels:
+    app: open-banking-gateway-api
+    backstage.io/kubernetes-id: open-banking-gateway-api
+    app.kubernetes.io/version: 3.4.0
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: channel
+  annotations:
+    argocd/app-name: open-banking-gateway-api-uat
+    gitlab.com/project-slug: platform/channels/open-banking-hub/open-banking-gateway-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: open-banking-gateway-api
+  template:
+    metadata:
+      labels:
+        app: open-banking-gateway-api
+        version: v1
+        backstage.io/kubernetes-id: open-banking-gateway-api
+    spec:
+      serviceAccountName: open-banking-gateway-api
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: open-banking-gateway-api-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-banking-gateway-api
+  namespace: open-banking-hub
+  labels:
+    app: open-banking-gateway-api
+    backstage.io/kubernetes-id: open-banking-gateway-api
+spec:
+  selector:
+    app: open-banking-gateway-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: payment-orchestrator-api
+  namespace: payment-orchestration
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payment-orchestrator-api-nginx
+  namespace: payment-orchestration
+  labels:
+    app: payment-orchestrator-api
+    backstage.io/kubernetes-id: payment-orchestrator-api
+data:
+  default.conf: |
+    log_format trace_fmt '$time_iso8601 level=INFO service=payment-orchestrator-api ns=payment-orchestration method=$request_method uri=$request_uri status=$status x-request-id=$http_x_request_id rt=$request_time';
+    server {
+      listen 8080;
+      access_log /dev/stdout trace_fmt;
+      resolver kube-dns.kube-system.svc.cluster.local valid=10s;
+      location /healthz {
+        return 200 '{"service":"payment-orchestrator-api","layer":"channel","status":"UP"}\n';
+      }
+      location / {
+        set $upstream http://payment-domain-composite.composite-domain.svc.cluster.local:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header x-request-id $http_x_request_id;
+        proxy_pass $upstream;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-orchestrator-api
+  namespace: payment-orchestration
+  labels:
+    app: payment-orchestrator-api
+    backstage.io/kubernetes-id: payment-orchestrator-api
+    app.kubernetes.io/version: 2.18.1
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: channel
+  annotations:
+    argocd/app-name: payment-orchestrator-api-uat
+    gitlab.com/project-slug: platform/channels/payment-orchestration/payment-orchestrator-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment-orchestrator-api
+  template:
+    metadata:
+      labels:
+        app: payment-orchestrator-api
+        version: v1
+        backstage.io/kubernetes-id: payment-orchestrator-api
+    spec:
+      serviceAccountName: payment-orchestrator-api
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: payment-orchestrator-api-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-orchestrator-api
+  namespace: payment-orchestration
+  labels:
+    app: payment-orchestrator-api
+    backstage.io/kubernetes-id: payment-orchestrator-api
+spec:
+  selector:
+    app: payment-orchestrator-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcs-transfer-bff
+  namespace: org-new-mcs
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcs-transfer-bff-nginx
+  namespace: org-new-mcs
+  labels:
+    app: mcs-transfer-bff
+    backstage.io/kubernetes-id: mcs-transfer-bff
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      resolver kube-dns.kube-system.svc.cluster.local valid=10s;
+      location /healthz {
+        return 200 '{"service":"mcs-transfer-bff","layer":"bff","status":"UP"}\n';
+      }
+      location / {
+        set $upstream http://payment-domain-composite.composite-domain.svc.cluster.local:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_pass $upstream;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcs-transfer-bff
+  namespace: org-new-mcs
+  labels:
+    app: mcs-transfer-bff
+    backstage.io/kubernetes-id: mcs-transfer-bff
+    app.kubernetes.io/version: 4.2.0
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: bff
+  annotations:
+    argocd/app-name: mcs-transfer-bff-uat
+    gitlab.com/project-slug: platform/org-new-mcs/mcs-transfer-bff
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mcs-transfer-bff
+  template:
+    metadata:
+      labels:
+        app: mcs-transfer-bff
+        version: v1
+        backstage.io/kubernetes-id: mcs-transfer-bff
+    spec:
+      serviceAccountName: mcs-transfer-bff
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: mcs-transfer-bff-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcs-transfer-bff
+  namespace: org-new-mcs
+  labels:
+    app: mcs-transfer-bff
+    backstage.io/kubernetes-id: mcs-transfer-bff
+spec:
+  selector:
+    app: mcs-transfer-bff
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: retail-loan-bff
+  namespace: org-retail-squad
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: retail-loan-bff-nginx
+  namespace: org-retail-squad
+  labels:
+    app: retail-loan-bff
+    backstage.io/kubernetes-id: retail-loan-bff
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      resolver kube-dns.kube-system.svc.cluster.local valid=10s;
+      location /healthz {
+        return 200 '{"service":"retail-loan-bff","layer":"bff","status":"UP"}\n';
+      }
+      location / {
+        set $upstream http://customer-360-composite.composite-customer.svc.cluster.local:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_pass $upstream;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: retail-loan-bff
+  namespace: org-retail-squad
+  labels:
+    app: retail-loan-bff
+    backstage.io/kubernetes-id: retail-loan-bff
+    app.kubernetes.io/version: 1.7.4
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: bff
+  annotations:
+    argocd/app-name: retail-loan-bff-uat
+    gitlab.com/project-slug: platform/org-retail-squad/retail-loan-bff
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: retail-loan-bff
+  template:
+    metadata:
+      labels:
+        app: retail-loan-bff
+        version: v1
+        backstage.io/kubernetes-id: retail-loan-bff
+    spec:
+      serviceAccountName: retail-loan-bff
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: retail-loan-bff-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: retail-loan-bff
+  namespace: org-retail-squad
+  labels:
+    app: retail-loan-bff
+    backstage.io/kubernetes-id: retail-loan-bff
+spec:
+  selector:
+    app: retail-loan-bff
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+# ============================================================================
+# LAYER 3: Domain / Composite Layer Workloads
+# ============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: payment-domain-composite
+  namespace: composite-domain
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payment-domain-composite-nginx
+  namespace: composite-domain
+  labels:
+    app: payment-domain-composite
+    backstage.io/kubernetes-id: payment-domain-composite
+data:
+  default.conf: |
+    log_format trace_fmt '$time_iso8601 level=INFO service=payment-domain-composite ns=composite-domain method=$request_method uri=$request_uri status=$status x-request-id=$http_x_request_id rt=$request_time';
+    server {
+      listen 8080;
+      access_log /dev/stdout trace_fmt;
+      resolver kube-dns.kube-system.svc.cluster.local valid=10s;
+      location /healthz {
+        default_type application/json;
+        return 200 '{"service":"payment-domain-composite","layer":"process-api","waypoint":true,"status":"UP"}\n';
+      }
+      location / {
+        set $upstream http://core-ledger-atomic.atomic-layer.svc.cluster.local:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header x-request-id $http_x_request_id;
+        proxy_pass $upstream;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-domain-composite
+  namespace: composite-domain
+  labels:
+    app: payment-domain-composite
+    backstage.io/kubernetes-id: payment-domain-composite
+    app.kubernetes.io/version: 2.9.0
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: process-api
+  annotations:
+    argocd/app-name: payment-domain-composite-uat
+    gitlab.com/project-slug: platform/composite-domain/payment-domain-composite
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payment-domain-composite
+  template:
+    metadata:
+      labels:
+        app: payment-domain-composite
+        version: v1
+        backstage.io/kubernetes-id: payment-domain-composite
+    spec:
+      serviceAccountName: payment-domain-composite
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: payment-domain-composite-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-domain-composite
+  namespace: composite-domain
+  labels:
+    app: payment-domain-composite
+    backstage.io/kubernetes-id: payment-domain-composite
+spec:
+  selector:
+    app: payment-domain-composite
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: customer-360-composite
+  namespace: composite-customer
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: customer-360-composite-nginx
+  namespace: composite-customer
+  labels:
+    app: customer-360-composite
+    backstage.io/kubernetes-id: customer-360-composite
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      resolver kube-dns.kube-system.svc.cluster.local valid=10s;
+      location /healthz {
+        default_type application/json;
+        return 200 '{"service":"customer-360-composite","layer":"process-api","waypoint":true,"status":"UP"}\n';
+      }
+      location / {
+        set $upstream http://party-reference-atomic.atomic-layer.svc.cluster.local:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_pass $upstream;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: customer-360-composite
+  namespace: composite-customer
+  labels:
+    app: customer-360-composite
+    backstage.io/kubernetes-id: customer-360-composite
+    app.kubernetes.io/version: 1.11.2
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: process-api
+  annotations:
+    argocd/app-name: customer-360-composite-uat
+    gitlab.com/project-slug: platform/composite-customer/customer-360-composite
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: customer-360-composite
+  template:
+    metadata:
+      labels:
+        app: customer-360-composite
+        version: v1
+        backstage.io/kubernetes-id: customer-360-composite
+    spec:
+      serviceAccountName: customer-360-composite
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: customer-360-composite-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: customer-360-composite
+  namespace: composite-customer
+  labels:
+    app: customer-360-composite
+    backstage.io/kubernetes-id: customer-360-composite
+spec:
+  selector:
+    app: customer-360-composite
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+# ============================================================================
+# LAYER 4: Core / Atomic Layer Workloads -> External cpd-cp4i & postgres
+# ============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: core-ledger-atomic
+  namespace: atomic-layer
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: core-ledger-atomic-nginx
+  namespace: atomic-layer
+  labels:
+    app: core-ledger-atomic
+    backstage.io/kubernetes-id: core-ledger-atomic
+data:
+  default.conf: |
+    log_format trace_fmt '$time_iso8601 level=INFO service=core-ledger-atomic ns=atomic-layer method=$request_method uri=$request_uri status=$status x-request-id=$http_x_request_id rt=$request_time';
+    server {
+      listen 8080;
+      access_log /dev/stdout trace_fmt;
+      resolver kube-dns.kube-system.svc.cluster.local valid=10s;
+      location /healthz {
+        default_type application/json;
+        return 200 '{"service":"core-ledger-atomic","layer":"system-api","status":"UP"}\n';
+      }
+      location / {
+        set $cp4i http://cpd-cp4i.internal.org.vn:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host cpd-cp4i.internal.org.vn;
+        proxy_set_header Connection "";
+        proxy_set_header x-request-id $http_x_request_id;
+        proxy_pass $cp4i;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-ledger-atomic
+  namespace: atomic-layer
+  labels:
+    app: core-ledger-atomic
+    backstage.io/kubernetes-id: core-ledger-atomic
+    app.kubernetes.io/version: 1.15.0
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: system-api
+  annotations:
+    argocd/app-name: core-ledger-atomic-uat
+    gitlab.com/project-slug: platform/atomic-layer/core-ledger-atomic
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: core-ledger-atomic
+  template:
+    metadata:
+      labels:
+        app: core-ledger-atomic
+        version: v1
+        backstage.io/kubernetes-id: core-ledger-atomic
+    spec:
+      serviceAccountName: core-ledger-atomic
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+        - name: pg-pool-heartbeat
+          image: busybox:1.36
+          command:
+            - /bin/sh
+            - -c
+            - |
+              while true; do
+                nc -z -w 3 postgres.internal.org.vn 5432 >/dev/null 2>&1 || true
+                sleep 6
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              cpu: 30m
+              memory: 32Mi
+      volumes:
+        - name: conf
+          configMap:
+            name: core-ledger-atomic-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-ledger-atomic
+  namespace: atomic-layer
+  labels:
+    app: core-ledger-atomic
+    backstage.io/kubernetes-id: core-ledger-atomic
+spec:
+  selector:
+    app: core-ledger-atomic
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: party-reference-atomic
+  namespace: atomic-layer
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: party-reference-atomic-nginx
+  namespace: atomic-layer
+  labels:
+    app: party-reference-atomic
+    backstage.io/kubernetes-id: party-reference-atomic
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      resolver kube-dns.kube-system.svc.cluster.local valid=10s;
+      location /healthz {
+        default_type application/json;
+        return 200 '{"service":"party-reference-atomic","layer":"system-api","status":"UP"}\n';
+      }
+      location / {
+        set $cp4i http://cpd-cp4i.internal.org.vn:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host cpd-cp4i.internal.org.vn;
+        proxy_set_header Connection "";
+        proxy_pass $cp4i;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: party-reference-atomic
+  namespace: atomic-layer
+  labels:
+    app: party-reference-atomic
+    backstage.io/kubernetes-id: party-reference-atomic
+    app.kubernetes.io/version: 1.8.3
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: system-api
+  annotations:
+    argocd/app-name: party-reference-atomic-uat
+    gitlab.com/project-slug: platform/atomic-layer/party-reference-atomic
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: party-reference-atomic
+  template:
+    metadata:
+      labels:
+        app: party-reference-atomic
+        version: v1
+        backstage.io/kubernetes-id: party-reference-atomic
+    spec:
+      serviceAccountName: party-reference-atomic
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: party-reference-atomic-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: party-reference-atomic
+  namespace: atomic-layer
+  labels:
+    app: party-reference-atomic
+    backstage.io/kubernetes-id: party-reference-atomic
+spec:
+  selector:
+    app: party-reference-atomic
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+# ============================================================================
+# LAYER 5: Platform / Identity (Unmeshed Keycloak endpoint routed via istio-ingress)
+# ============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-sso-nginx
+  namespace: keycloak
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      location / {
+        default_type application/json;
+        return 200 '{"realm":"enterprise-uat","issuer":"https://uat-api.org.vn/auth","mesh":"unmeshed","status":"UP"}\n';
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak-sso
+  namespace: keycloak
+  labels:
+    app: keycloak-sso
+    backstage.io/kubernetes-id: keycloak-sso
+    app.kubernetes.io/version: 26.0.5
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keycloak-sso
+  template:
+    metadata:
+      labels:
+        app: keycloak-sso
+        backstage.io/kubernetes-id: keycloak-sso
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: keycloak-sso-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-sso
+  namespace: keycloak
+  labels:
+    app: keycloak-sso
+spec:
+  selector:
+    app: keycloak-sso
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+# ============================================================================
+# LAYER 6: DevEx / AI Tooling (Envoy Sidecars: support-tools & mcp)
+# ============================================================================
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcp-postgres-server
+  namespace: mcp
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcp-postgres-server-nginx
+  namespace: mcp
+  labels:
+    app: mcp-postgres-server
+    backstage.io/kubernetes-id: mcp-postgres-server
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      location / {
+        default_type application/json;
+        return 200 '{"server":"mcp-postgres-server","mode":"sidecar","target":"postgres.internal.org.vn:5432","readonly":true}\n';
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-postgres-server
+  namespace: mcp
+  labels:
+    app: mcp-postgres-server
+    backstage.io/kubernetes-id: mcp-postgres-server
+    app.kubernetes.io/version: 0.9.2
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: service
+  annotations:
+    argocd/app-name: mcp-postgres-server-uat
+    gitlab.com/project-slug: platform/ai-tooling/mcp-postgres-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mcp-postgres-server
+  template:
+    metadata:
+      labels:
+        app: mcp-postgres-server
+        version: v1
+        backstage.io/kubernetes-id: mcp-postgres-server
+    spec:
+      serviceAccountName: mcp-postgres-server
+      containers:
+        - name: mcp-postgres-server
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+        - name: pg-readonly-probe
+          image: busybox:1.36
+          command:
+            - /bin/sh
+            - -c
+            - |
+              while true; do
+                nc -z -w 3 postgres.internal.org.vn 5432 >/dev/null 2>&1 || true
+                sleep 7
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              cpu: 30m
+              memory: 32Mi
+      volumes:
+        - name: conf
+          configMap:
+            name: mcp-postgres-server-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-postgres-server
+  namespace: mcp
+  labels:
+    app: mcp-postgres-server
+    backstage.io/kubernetes-id: mcp-postgres-server
+spec:
+  selector:
+    app: mcp-postgres-server
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: backstage-portal
+  namespace: support-tools
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backstage-portal
+  namespace: support-tools
+  labels:
+    app: backstage-portal
+    backstage.io/kubernetes-id: backstage-portal
+    app.kubernetes.io/version: 1.58.0
+    idp.internal/environment: uat
+    idp.internal/architecture-layer: service
+  annotations:
+    argocd/app-name: backstage-portal-uat
+    gitlab.com/project-slug: platform/support-tools/backstage-idp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backstage-portal
+  template:
+    metadata:
+      labels:
+        app: backstage-portal
+        version: v1
+        backstage.io/kubernetes-id: backstage-portal
+    spec:
+      serviceAccountName: backstage-portal
+      containers:
+        - name: backstage-agent
+          image: curlimages/curl:8.12.1
+          command:
+            - /bin/sh
+            - -c
+            - |
+              while true; do
+                curl -fsS -m 4 http://mcp-postgres-server.mcp.svc.cluster.local:8080/mcp/v1/schema >/dev/null 2>&1 || true
+                curl -fsS -m 4 http://payment-domain-composite.composite-domain.svc.cluster.local:8080/healthz >/dev/null 2>&1 || true
+                sleep 5
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+---
+# ============================================================================
+# Continuous North-South Edge Traffic Simulator (drives live L7 Kiali topology)
+# ============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge-traffic-generator
+  namespace: external-sim
+  labels:
+    app: edge-traffic-generator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: edge-traffic-generator
+  template:
+    metadata:
+      labels:
+        app: edge-traffic-generator
+    spec:
+      containers:
+        - name: curl
+          image: curlimages/curl:8.12.1
+          command:
+            - /bin/sh
+            - -c
+            - |
+              EDGE="http://istio-ingressgateway.istio-ingress.svc.cluster.local:8080"
+              i=0
+              while true; do
+                i=$((i + 1))
+                REQ_ID="req-pay-$(date +%s)-${i}"
+                curl -fsS -m 5 -H "Host: uat-api.org.vn" -H "x-request-id: ${REQ_ID}" "${EDGE}/api/payments/v1/transfer" >/dev/null 2>&1 || true
+                curl -fsS -m 5 -H "Host: uat-api.org.vn" -H "x-request-id: req-ob-$(date +%s)-${i}" "${EDGE}/api/open-banking/v1/accounts" >/dev/null 2>&1 || true
+                curl -fsS -m 5 -H "Host: uat-api.org.vn" -H "x-request-id: req-mcs-$(date +%s)-${i}" "${EDGE}/api/mcs/v1/qr-pay" >/dev/null 2>&1 || true
+                curl -fsS -m 5 -H "Host: uat-api.org.vn" -H "x-request-id: req-ret-$(date +%s)-${i}" "${EDGE}/api/retail/v1/loans" >/dev/null 2>&1 || true
+                curl -fsS -m 5 -H "Host: uat-api.org.vn" -H "x-request-id: req-auth-$(date +%s)-${i}" "${EDGE}/auth/realms/enterprise-uat" >/dev/null 2>&1 || true
+                sleep 3
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+---
+# ============================================================================
+# Argo CD Application CRs in `argocd` for the 6-Layer Enterprise Workloads
+# ============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: open-banking-gateway-api-uat
+  namespace: argocd
+  labels:
+    backstage.io/kubernetes-id: open-banking-gateway-api
+    idp.internal/environment: uat
+spec:
+  project: channel-layer
+  source:
+    repoURL: https://gitlab.example.com/platform/channels/open-banking-hub/open-banking-gateway-api.git
+    targetRevision: uat
+    path: deploy/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: open-banking-hub
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+status:
+  sync:
+    status: Synced
+    revision: 71a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4
+  health:
+    status: Healthy
+  reconciledAt: '2026-12-26T02:30:00Z'
+  summary:
+    images:
+      - registry.org.vn/channels/open-banking-gateway-api:3.4.0
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: payment-orchestrator-api-uat
+  namespace: argocd
+  labels:
+    backstage.io/kubernetes-id: payment-orchestrator-api
+    idp.internal/environment: uat
+spec:
+  project: channel-layer
+  source:
+    repoURL: https://gitlab.example.com/platform/channels/payment-orchestration/payment-orchestrator-api.git
+    targetRevision: uat
+    path: deploy/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: payment-orchestration
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+status:
+  sync:
+    status: Synced
+    revision: 88b1c2d3e4f5061728394a5b6c7d8e9f00112233
+  health:
+    status: Healthy
+  reconciledAt: '2026-12-26T02:30:00Z'
+  summary:
+    images:
+      - registry.org.vn/channels/payment-orchestrator-api:2.18.1
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: payment-domain-composite-uat
+  namespace: argocd
+  labels:
+    backstage.io/kubernetes-id: payment-domain-composite
+    idp.internal/environment: uat
+spec:
+  project: composite-layer
+  source:
+    repoURL: https://gitlab.example.com/platform/composite-domain/payment-domain-composite.git
+    targetRevision: uat
+    path: deploy/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: composite-domain
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+status:
+  sync:
+    status: Synced
+    revision: 99c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9
+  health:
+    status: Healthy
+  reconciledAt: '2026-12-26T02:30:00Z'
+  summary:
+    images:
+      - registry.org.vn/composite/payment-domain-composite:2.9.0
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: core-ledger-atomic-uat
+  namespace: argocd
+  labels:
+    backstage.io/kubernetes-id: core-ledger-atomic
+    idp.internal/environment: uat
+spec:
+  project: atomic-layer
+  source:
+    repoURL: https://gitlab.example.com/platform/atomic-layer/core-ledger-atomic.git
+    targetRevision: uat
+    path: deploy/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: atomic-layer
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+status:
+  sync:
+    status: Synced
+    revision: 44d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9
+  health:
+    status: Healthy
+  reconciledAt: '2026-12-26T02:30:00Z'
+  summary:
+    images:
+      - registry.org.vn/atomic/core-ledger-atomic:1.15.0
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mcp-postgres-server-uat
+  namespace: argocd
+  labels:
+    backstage.io/kubernetes-id: mcp-postgres-server
+    idp.internal/environment: uat
+spec:
+  project: devex-ai
+  source:
+    repoURL: https://gitlab.example.com/platform/ai-tooling/mcp-postgres-server.git
+    targetRevision: uat
+    path: deploy/uat
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: mcp
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+status:
+  sync:
+    status: Synced
+    revision: 55e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9
+  health:
+    status: Healthy
+  reconciledAt: '2026-12-26T02:30:00Z'
+  summary:
+    images:
+      - registry.org.vn/ai/mcp-postgres-server:0.9.2

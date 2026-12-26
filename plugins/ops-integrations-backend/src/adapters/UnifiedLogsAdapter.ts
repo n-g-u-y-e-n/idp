@@ -55,7 +55,6 @@ export class UnifiedLogsAdapter implements IntegrationAdapter {
   }
 
   async searchLogs(query: LogSearchQuery): Promise<LogEntry[]> {
-    // Reject any prod target unconditionally
     assertNonProdTarget(query.environment, 'unified-logs');
     const safeLimit = Math.min(Math.max(query.limit ?? 50, 1), MAX_LOG_LIMIT);
 

@@ -1,0 +1,65 @@
+# Drop-in Kiali Helm Values for an Existing K8s Cluster (Namespace: support-tools)
+#
+# Designed to be dropped into an existing sidecar-injected, STRICT-mTLS namespace
+# (`support-tools`, alongside Backstage) WITHOUT installing anything in `istio-system`
+# and WITHOUT requiring a Prometheus Operator `ztunnel` PodMonitor.
+#
+# Usage:
+#   helm upgrade --install kiali-server kiali/kiali-server \
+#     -n support-tools -f values-support-tools.yaml --wait
+
+# Point Kiali explicitly at the existing Istio control plane namespace so it discovers
+# `istiod`, `istio` ConfigMap, `ztunnel`, and mesh config from `support-tools`.
+istio_namespace: istio-system
+
+auth:
+  # Local/UAT drop-in default. For Keycloak OIDC in UAT/Prod, switch strategy to `openid`
+  # and configure `auth.openid.{client_id,issuer_uri,username_claim}`.
+  strategy: anonymous
+
+deployment:
+  instance_name: kiali
+  cluster_wide_access: true
+  replicas: 1
+  view_only_mode: false
+  # Disable the chart's default NetworkPolicy (which only opens :20001 and :9090 and would
+  # otherwise block Prometheus scraping the injected Envoy sidecar on :15090/stats/prometheus).
+  # Ingress is already enforced by Istio STRICT mTLS + AuthorizationPolicy in `support-tools`.
+  network_policy:
+    enabled: false
+  # Hold Kiali startup until the Envoy sidecar in `support-tools` is ready so initial
+  # Kubernetes API / Prometheus / istiod discovery probes succeed immediately under STRICT mTLS.
+  pod_annotations:
+    proxy.istio.io/config: '{ "holdApplicationUntilProxyStarts": true }'
+  pod_labels:
+    app.kubernetes.io/part-of: enterprise-istio-mesh
+    idp.internal/enterprise-layer: devex-ai
+    idp.internal/mesh-mode: sidecar
+  resources:
+    requests:
+      cpu: 25m
+      memory: 96Mi
+    limits:
+      cpu: 400m
+      memory: 512Mi
+
+server:
+  port: 20001
+  web_root: /kiali
+
+external_services:
+  istio:
+    root_namespace: istio-system
+    component_status:
+      enabled: true
+  prometheus:
+    # Override via `--set external_services.prometheus.url=...` when dropping into another cluster.
+    url: http://prometheus.istio-system.svc.cluster.local:9090
+  grafana:
+    enabled: true
+    internal_url: http://idp-grafana.idp-system.svc.cluster.local:3001
+    external_url: http://localhost:3001
+    auth:
+      type: none
+  tracing:
+    enabled: false

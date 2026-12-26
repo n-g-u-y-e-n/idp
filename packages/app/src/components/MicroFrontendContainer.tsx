@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import {
   AnchorButton,
   Button,
@@ -55,6 +55,7 @@ export const MicroFrontendContainer = ({
   const [timeoutLog, setTimeoutLog] = useState<string | null>(null);
   const [internalFullscreen, setInternalFullscreen] = useState(false);
   const [internalShowHelp, setInternalShowHelp] = useState(false);
+  const loadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isFullscreen = controlledFullscreen ?? internalFullscreen;
   const isHelpVisible = controlledShowHelp ?? internalShowHelp;
@@ -74,7 +75,12 @@ export const MicroFrontendContainer = ({
     setLoading(true);
     setTimeoutLog(null);
 
-    const timer = setTimeout(() => {
+    if (loadTimerRef.current) {
+      clearTimeout(loadTimerRef.current);
+    }
+
+    loadTimerRef.current = setTimeout(() => {
+      loadTimerRef.current = null;
       const elapsedMs = Date.now() - startedAtMs;
       const entry = loadingDiagnosticsBus.emit({
         kind: 'timeout',
@@ -96,7 +102,10 @@ export const MicroFrontendContainer = ({
     }, LOADING_DEADLINE_MS);
 
     return () => {
-      clearTimeout(timer);
+      if (loadTimerRef.current) {
+        clearTimeout(loadTimerRef.current);
+        loadTimerRef.current = null;
+      }
     };
   }, [src, combinedFrameKey, title]);
 
@@ -342,6 +351,10 @@ export const MicroFrontendContainer = ({
           referrerPolicy="strict-origin-when-cross-origin"
           sandbox={sandbox}
           onLoad={() => {
+            if (loadTimerRef.current) {
+              clearTimeout(loadTimerRef.current);
+              loadTimerRef.current = null;
+            }
             setLoading(false);
             setTimeoutLog(null);
           }}

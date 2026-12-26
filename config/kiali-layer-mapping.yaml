@@ -1,0 +1,92 @@
+# Kiali Service Mesh — Namespace-to-Layer Mapping & Sankey Columns
+#
+# Override per cluster by mounting a ConfigMap over this file or setting
+# KIALI_LAYER_MAPPING_FILE (or kiali.layerMappingFile in app-config.yaml).
+# Changes are hot-reloaded automatically when the file mtime changes.
+#
+# Rules are evaluated top-to-bottom (first match wins).
+# `namespaces` supports exact names and `*` wildcards (e.g. "org-*", "*-adapter").
+# `color` accepts any BlueprintJS Colors token (e.g. CERULEAN3, TURQUOISE3, INDIGO3,
+# VIOLET3, FOREST3, GOLD3, VERMILION3, ROSE3, SEPIA3, LIME3, GRAY2) or a hex color.
+version: 1
+
+columns:
+  1: Edge / Entry
+  2: Channel & DevEx
+  3: Composite / Domain
+  4: Core / Atomic
+  5: External
+
+layers:
+  - id: l1-edge
+    label: L1 · Edge / Ingress
+    shortLabel: L1 Edge
+    rank: 1
+    color: CERULEAN3
+    namespaces:
+      - istio-ingress
+      - istio-system
+
+  - id: l2-channel
+    label: L2 · Channel / Squads
+    shortLabel: L2 Channel
+    rank: 2
+    color: TURQUOISE3
+    namespaces:
+      - open-banking-hub
+      - payment-orchestration
+      - org-*
+
+  - id: l3-composite
+    label: L3 · Domain / Composite
+    shortLabel: L3 Composite
+    rank: 3
+    color: INDIGO3
+    namespaces:
+      - composite-*
+
+  - id: l4-atomic
+    label: L4 · Core / Atomic
+    shortLabel: L4 Atomic
+    rank: 4
+    color: VIOLET3
+    namespaces:
+      - atomic-layer
+      - atomic-*
+
+  - id: l6-devex
+    label: L6 · DevEx / AI
+    shortLabel: L6 DevEx/AI
+    rank: 2
+    color: FOREST3
+    namespaces:
+      - support-tools
+      - mcp
+    columnOverrides:
+      mcp: 3
+
+  - id: l5-platform
+    label: L5 · Platform
+    shortLabel: L5 Platform
+    rank: 5
+    color: GRAY2
+    namespaces:
+      - vault
+      - keycloak
+      - argocd
+      - temporal
+      - airflow
+      - devlake
+      - logging
+
+defaultNamespaces:
+  - istio-ingress
+  - open-banking-hub
+  - payment-orchestration
+  - org-new-mcs
+  - org-retail-squad
+  - composite-domain
+  - composite-customer
+  - atomic-layer
+  - support-tools
+  - mcp

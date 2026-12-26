@@ -31,7 +31,14 @@ import {
   UatWorkloadItem,
 } from './api';
 
-type K8sTabId = 'workloads' | 'argocd' | 'clusters';
+type K8sTabId = 'workloads' | 'mesh' | 'argocd' | 'clusters';
+
+function meshModeIntent(mode?: string): Intent {
+  if (mode === 'ambient-waypoint') return Intent.SUCCESS;
+  if (mode === 'ambient') return Intent.PRIMARY;
+  if (mode === 'sidecar') return Intent.WARNING;
+  return Intent.NONE;
+}
 
 function statusIntent(value: string): Intent {
   const normalized = value.toLowerCase();
@@ -156,6 +163,24 @@ export const UatK8sExplorerPage = () => {
   const runningPods = clusters.reduce(
     (sum, c) => sum + c.counts.runningPods,
     0,
+  );
+  const totalWaypoints = clusters.reduce(
+    (sum, c) => sum + (c.counts.istioWaypoints ?? 0),
+    0,
+  );
+  const totalAuthzPolicies = clusters.reduce(
+    (sum, c) => sum + (c.counts.istioAuthorizationPolicies ?? 0),
+    0,
+  );
+  const allNamespacePostures = useMemo(
+    () =>
+      clusters.flatMap(c =>
+        c.namespaces.map(ns => ({
+          ...ns,
+          cluster: c.name,
+        })),
+      ),
+    [clusters],
   );
 
   return (
@@ -284,6 +309,12 @@ export const UatK8sExplorerPage = () => {
           <div className="idp-kpi-label">Argo CD Applications</div>
           <div className="idp-kpi-value">{argoApps.length}</div>
         </Card>
+        <Card className="idp-kpi-card">
+          <div className="idp-kpi-label">Waypoints / Authz Policies</div>
+          <div className="idp-kpi-value">
+            {totalWaypoints} / {totalAuthzPolicies}
+          </div>
+        </Card>
       </div>
 
       <div style={{ marginBottom: 10 }}>
@@ -296,6 +327,11 @@ export const UatK8sExplorerPage = () => {
             id="workloads"
             title={`Workloads (${filteredWorkloads.length})`}
             icon="cube"
+          />
+          <Tab
+            id="mesh"
+            title={`Mesh & Layer Posture (${allNamespacePostures.length})`}
+            icon="graph"
           />
           <Tab
             id="argocd"
@@ -317,6 +353,7 @@ export const UatK8sExplorerPage = () => {
               <tr>
                 <th>Workload</th>
                 <th>Cluster / Namespace</th>
+                <th>Layer / Mesh</th>
                 <th>Owner</th>
                 <th>Provenance</th>
                 <th>Replicas</th>
@@ -353,6 +390,16 @@ export const UatK8sExplorerPage = () => {
                     </td>
                     <td className="idp-mono">
                       {w.cluster} / {w.namespace}
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {w.enterpriseLayer && (
+                          <Tag minimal>{w.enterpriseLayer}</Tag>
+                        )}
+                        <Tag minimal intent={meshModeIntent(w.meshMode)}>
+                          {w.meshMode ?? 'unmeshed'}
+                        </Tag>
+                      </div>
                     </td>
                     <td>{w.owner.replace(/^group:default\//, '')}</td>
                     <td>
@@ -404,7 +451,7 @@ export const UatK8sExplorerPage = () => {
               {!loading && filteredWorkloads.length === 0 && (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={9}
                     style={{
                       textAlign: 'center',
                       padding: 18,
@@ -412,6 +459,95 @@ export const UatK8sExplorerPage = () => {
                     }}
                   >
                     No Kubernetes workloads matched the active filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </HTMLTable>
+        </div>
+      )}
+
+      {tab === 'mesh' && (
+        <div className="idp-table-wrap">
+          <HTMLTable compact striped>
+            <thead>
+              <tr>
+                <th>Namespace</th>
+                <th>Enterprise Layer</th>
+                <th>Dataplane Mode</th>
+                <th>Waypoint Proxy</th>
+                <th>mTLS</th>
+                <th>Authz Policies</th>
+                <th>External ServiceEntries</th>
+                <th>Kiali</th>
+              </tr>
+            </thead>
+            <tbody>
+              {allNamespacePostures.map(ns => (
+                <tr key={`${ns.cluster}:${ns.name}`}>
+                  <td className="idp-mono">
+                    <strong>{ns.name}</strong>
+                  </td>
+                  <td>
+                    <Tag minimal>{ns.enterpriseLayer ?? 'application'}</Tag>
+                  </td>
+                  <td>
+                    <Tag minimal intent={meshModeIntent(ns.meshMode)}>
+                      {ns.meshMode ?? 'unmeshed'}
+                    </Tag>
+                  </td>
+                  <td>
+                    {ns.hasWaypoint ? (
+                      <Tag
+                        minimal
+                        intent={ns.waypointReady ? 'success' : 'warning'}
+                      >
+                        {ns.waypointName ?? 'waypoint'} ·{' '}
+                        {ns.waypointReady ? 'Programmed' : 'Provisioning'}
+                      </Tag>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td>
+                    <Tag
+                      minimal
+                      intent={ns.mtlsMode === 'STRICT' ? 'success' : 'none'}
+                    >
+                      {ns.mtlsMode ?? 'INHERITED'}
+                    </Tag>
+                  </td>
+                  <td className="idp-mono">
+                    {ns.authorizationPolicyCount ?? 0}
+                  </td>
+                  <td className="idp-mono">
+                    {ns.serviceEntries && ns.serviceEntries.length > 0
+                      ? ns.serviceEntries.join(', ')
+                      : '—'}
+                  </td>
+                  <td>
+                    <RouterLink
+                      to={`/tools/kiali?namespace=${encodeURIComponent(
+                        ns.name,
+                      )}`}
+                      className="idp-link"
+                    >
+                      Open Graph
+                    </RouterLink>
+                  </td>
+                </tr>
+              ))}
+              {!loading && allNamespacePostures.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={8}
+                    style={{
+                      textAlign: 'center',
+                      padding: 18,
+                      color: 'var(--idp-fg-muted)',
+                    }}
+                  >
+                    No namespace mesh telemetry found.
                   </td>
                 </tr>
               )}
@@ -541,6 +677,21 @@ export const UatK8sExplorerPage = () => {
                   <div className="idp-kv-val">
                     {previewWorkload.readyReplicas} ready /{' '}
                     {previewWorkload.desiredReplicas} desired
+                  </div>
+                  <div className="idp-kv-key">Mesh Posture</div>
+                  <div className="idp-kv-val">
+                    <Tag minimal intent={meshModeIntent(previewWorkload.meshMode)}>
+                      {previewWorkload.meshMode ?? 'unmeshed'}
+                    </Tag>{' '}
+                    <RouterLink
+                      to={`/tools/kiali?namespace=${encodeURIComponent(
+                        previewWorkload.namespace,
+                      )}&workload=${encodeURIComponent(previewWorkload.name)}`}
+                      className="idp-link"
+                      style={{ marginLeft: 8 }}
+                    >
+                      View in Kiali ➔
+                    </RouterLink>
                   </div>
                 </div>
               </SectionCard>

@@ -150,6 +150,86 @@ export interface IstioGatewayCrd {
   };
 }
 
+export interface K8sGatewayApiGatewayCrd {
+  metadata: K8sObjectMeta;
+  spec?: {
+    gatewayClassName?: string;
+    listeners?: Array<{
+      name?: string;
+      port?: number;
+      protocol?: string;
+    }>;
+  };
+  status?: {
+    conditions?: Array<{
+      type?: string;
+      status?: string;
+      reason?: string;
+    }>;
+  };
+}
+
+export interface IstioAuthorizationPolicyCrd {
+  metadata: K8sObjectMeta;
+  spec?: {
+    action?: string;
+    targetRefs?: Array<{
+      kind?: string;
+      group?: string;
+      name?: string;
+    }>;
+    rules?: Array<{
+      from?: Array<{
+        source?: {
+          namespaces?: string[];
+          principals?: string[];
+        };
+      }>;
+      to?: Array<{
+        operation?: {
+          ports?: string[];
+          methods?: string[];
+          hosts?: string[];
+        };
+      }>;
+    }>;
+  };
+}
+
+export interface IstioPeerAuthenticationCrd {
+  metadata: K8sObjectMeta;
+  spec?: {
+    mtls?: {
+      mode?: string;
+    };
+  };
+}
+
+export interface IstioServiceEntryCrd {
+  metadata: K8sObjectMeta;
+  spec?: {
+    hosts?: string[];
+    location?: string;
+    resolution?: string;
+    exportTo?: string[];
+    ports?: Array<{
+      number?: number;
+      name?: string;
+      protocol?: string;
+    }>;
+  };
+}
+
+export function isIstioWaypointDeployment(dep: K8sDeploymentItem): boolean {
+  const labels = dep.metadata.labels ?? {};
+  return (
+    labels['gateway.networking.k8s.io/gateway-class-name'] ===
+      'istio-waypoint' ||
+    Boolean(labels['gateway.networking.k8s.io/gateway-name']) ||
+    Boolean(labels['istio.io/gateway-name'])
+  );
+}
+
 export interface K8sClusterSnapshot {
   cluster: {
     name: string;
@@ -168,6 +248,10 @@ export interface K8sClusterSnapshot {
   argoCdApplications: ArgoCdApplicationCrd[];
   istioVirtualServices: IstioVirtualServiceCrd[];
   istioGateways: IstioGatewayCrd[];
+  gatewayApiGateways?: K8sGatewayApiGatewayCrd[];
+  istioAuthorizationPolicies?: IstioAuthorizationPolicyCrd[];
+  istioPeerAuthentications?: IstioPeerAuthenticationCrd[];
+  istioServiceEntries?: IstioServiceEntryCrd[];
   observedAt: string;
 }
 
@@ -182,6 +266,9 @@ export const DEFAULT_EXCLUDED_NAMESPACES = new Set([
   'default',
   'idp-system',
   'argocd',
+  'istio-system',
+  'istio-ingress',
+  'external-sim',
 ]);
 
 /**
@@ -363,6 +450,10 @@ export class ReadOnlyNonProdK8sClient {
         argoApps,
         istioVs,
         istioGw,
+        gatewayApiGws,
+        istioAuthzPolicies,
+        istioPeerAuths,
+        istioServiceEntries,
       ] = await Promise.all([
         this.getJson<{ gitVersion?: string }>('/version').catch(() => ({
           gitVersion: undefined,
@@ -382,6 +473,18 @@ export class ReadOnlyNonProdK8sClient {
         ),
         this.listOptionalCrd<IstioGatewayCrd>(
           '/apis/networking.istio.io/v1/gateways',
+        ),
+        this.listOptionalCrd<K8sGatewayApiGatewayCrd>(
+          '/apis/gateway.networking.k8s.io/v1/gateways',
+        ),
+        this.listOptionalCrd<IstioAuthorizationPolicyCrd>(
+          '/apis/security.istio.io/v1/authorizationpolicies',
+        ),
+        this.listOptionalCrd<IstioPeerAuthenticationCrd>(
+          '/apis/security.istio.io/v1/peerauthentications',
+        ),
+        this.listOptionalCrd<IstioServiceEntryCrd>(
+          '/apis/networking.istio.io/v1/serviceentries',
         ),
       ]);
 
@@ -407,6 +510,10 @@ export class ReadOnlyNonProdK8sClient {
         argoCdApplications: argoApps,
         istioVirtualServices: istioVs,
         istioGateways: istioGw,
+        gatewayApiGateways: gatewayApiGws,
+        istioAuthorizationPolicies: istioAuthzPolicies,
+        istioPeerAuthentications: istioPeerAuths,
+        istioServiceEntries: istioServiceEntries,
         observedAt,
       };
     } catch (err) {

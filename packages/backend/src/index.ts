@@ -5,6 +5,7 @@ import {
   createBackendFeatureLoader,
 } from '@backstage/backend-plugin-api';
 import { applyDropInEnvAliases } from './bootstrapEnv';
+import { createKialiReverseProxy } from './kialiProxy';
 import { installMicrosoftProxyDispatcher } from './microsoftProxyDispatcher';
 
 // Must run before createBackend() loads config / makes outbound calls.
@@ -41,7 +42,7 @@ backend.add(
 // Subpath hosting (e.g. /backstage) + unauthenticated K8s probe endpoint.
 backend.add(
   rootHttpRouterServiceFactory({
-    configure: ({ app, config, applyDefaults }) => {
+    configure: ({ app, config, logger, applyDefaults }) => {
       const prefixes = Array.from(
         new Set(
           [
@@ -68,6 +69,10 @@ backend.add(
       app.get('/api/module/health', (_req, res) => {
         res.status(200).json({ ok: true, status: 'ok' });
       });
+      const kialiProxy = createKialiReverseProxy({ config, logger });
+      if (kialiProxy) {
+        app.use('/kiali', kialiProxy);
+      }
       applyDefaults();
     },
   }),

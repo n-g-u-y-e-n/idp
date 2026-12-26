@@ -1,0 +1,69 @@
+# External Core & Database ServiceEntries (MESH_EXTERNAL)
+# 1. atomic-layer binds external ServiceEntries to `waypoint` (`istio.io/use-waypoint: waypoint`)
+#    so egress calls from Core/Atomic workloads to `cpd-cp4i.internal.org.vn` and
+#    `postgres.internal.org.vn` traverse the L7 Waypoint for policy enforcement + Kiali metrics
+#    (even with ztunnel scraping disabled).
+# 2. mcp defines a local `exportTo: ["."]` ServiceEntry for `postgres.internal.org.vn` so its
+#    Envoy Sidecar captures and attributes AI MCP database queries directly.
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: external-cpd-cp4i
+  namespace: atomic-layer
+  labels:
+    istio.io/use-waypoint: waypoint
+    idp.internal/enterprise-layer: atomic
+spec:
+  hosts:
+    - cpd-cp4i.internal.org.vn
+  exportTo:
+    - "."
+    - "istio-system"
+  location: MESH_EXTERNAL
+  ports:
+    - number: 8080
+      name: http-cp4i
+      protocol: HTTP
+  resolution: DNS
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: external-postgres-atomic
+  namespace: atomic-layer
+  labels:
+    istio.io/use-waypoint: waypoint
+    idp.internal/enterprise-layer: atomic
+spec:
+  hosts:
+    - postgres.internal.org.vn
+  exportTo:
+    - "."
+    - "istio-system"
+  location: MESH_EXTERNAL
+  ports:
+    - number: 5432
+      name: tcp-postgres
+      protocol: TCP
+  resolution: DNS
+---
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: external-postgres-mcp
+  namespace: mcp
+  labels:
+    idp.internal/enterprise-layer: devex-ai
+spec:
+  hosts:
+    - postgres.internal.org.vn
+  exportTo:
+    - "."
+    - "istio-system"
+  location: MESH_EXTERNAL
+  ports:
+    - number: 5432
+      name: tcp-postgres
+      protocol: TCP
+  resolution: DNS

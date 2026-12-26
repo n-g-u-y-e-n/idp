@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Button,
   Callout,
@@ -30,12 +31,28 @@ import {
   opsIntegrationsApiRef,
   RedisInstanceHealth,
 } from './api';
+import { LokiRequestTracePanel } from './components/LokiRequestTracePanel';
 
-type OpsTabId = 'dora' | 'security' | 'logs' | 'redis';
+type OpsTabId = 'dora' | 'security' | 'trace' | 'logs' | 'redis';
+
+const VALID_TABS = new Set<OpsTabId>([
+  'dora',
+  'security',
+  'trace',
+  'logs',
+  'redis',
+]);
 
 export const OperationsHubPage = () => {
   const api = useApi(opsIntegrationsApiRef);
-  const [tab, setTab] = useState<OpsTabId>('dora');
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const initialTabParam = searchParams.get('tab') as OpsTabId | null;
+  const initialTab: OpsTabId =
+    initialTabParam && VALID_TABS.has(initialTabParam) ? initialTabParam : 'dora';
+
+  const [tab, setTab] = useState<OpsTabId>(initialTab);
+  const [traceRequestId] = useState(searchParams.get('requestId') ?? '');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [errorLog, setErrorLog] = useState<string | null>(null);
@@ -52,6 +69,13 @@ export const OperationsHubPage = () => {
   const [logService, setLogService] = useState('payment-process-api');
   const [logCorrelationId, setLogCorrelationId] = useState('');
   const [logResults, setLogResults] = useState<LogEntry[]>([]);
+
+  const selectTab = (next: OpsTabId) => {
+    setTab(next);
+    const params = new URLSearchParams(searchParams);
+    params.set('tab', next);
+    setSearchParams(params, { replace: true });
+  };
 
   const loadOps = useCallback(async () => {
     const startedAt = Date.now();
@@ -151,10 +175,11 @@ export const OperationsHubPage = () => {
         <Tabs
           id="idp-ops-tabs"
           selectedTabId={tab}
-          onChange={id => setTab(id as OpsTabId)}
+          onChange={id => selectTab(id as OpsTabId)}
         >
           <Tab id="dora" title="DORA & Jira" icon="timeline-line-chart" />
           <Tab id="security" title="Security" icon="warning-sign" />
+          <Tab id="trace" title="Request Trace" icon="path-search" />
           <Tab id="logs" title="Unified Logs" icon="console" />
           <Tab id="redis" title="Redis Telemetry" icon="database" />
         </Tabs>
@@ -277,6 +302,10 @@ export const OperationsHubPage = () => {
             </div>
           </Section>
         </div>
+      )}
+
+      {tab === 'trace' && (
+        <LokiRequestTracePanel initialRequestId={traceRequestId} />
       )}
 
       {tab === 'logs' && (
