@@ -1,0 +1,293 @@
+# Strict 6-Layer Enterprise Directional Enforcement (PeerAuthentication, AuthorizationPolicy, Sidecar)
+#
+# Allowed Paths:
+#   - istio-ingress -> Channel (open-banking-hub, payment-orchestration, org-new-mcs, org-retail-squad)
+#   - Channel       -> Composite Waypoints (composite-domain, composite-customer)
+#   - Composite     -> Atomic Waypoint (atomic-layer)
+#   - Atomic        -> External cpd-cp4i.internal.org.vn (:8080) & postgres.internal.org.vn (:5432)
+#   - support-tools -> mcp (:8080) and read-only GET probes to Composite (:8080)
+#   - mcp           -> postgres.internal.org.vn (:5432) ONLY (blocked from Atomic & cpd-cp4i)
+#
+# Explicitly Blocked Violations:
+#   - Channel -> Atomic direct bypass (HTTP 403 at Atomic Waypoint)
+#   - Unmeshed -> Meshed layers (STRICT mTLS PeerAuthentication)
+#   - mcp -> Atomic / cpd-cp4i (Sidecar REGISTRY_ONLY egress scope + Atomic Waypoint Authz)
+---
+# ============================================================================
+# 1. STRICT mTLS across all meshed enterprise application & DevEx layers
+# ============================================================================
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: strict-mtls
+  namespace: open-banking-hub
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: strict-mtls
+  namespace: payment-orchestration
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: strict-mtls
+  namespace: org-new-mcs
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: strict-mtls
+  namespace: org-retail-squad
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: strict-mtls
+  namespace: composite-domain
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: strict-mtls
+  namespace: composite-customer
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: strict-mtls
+  namespace: atomic-layer
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: strict-mtls
+  namespace: support-tools
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: strict-mtls
+  namespace: mcp
+spec:
+  mtls:
+    mode: STRICT
+---
+# ============================================================================
+# 2. LAYER 2 (Channel): L4 ztunnel policy — accept traffic ONLY from istio-ingress
+# ============================================================================
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-only-istio-ingress
+  namespace: open-banking-hub
+spec:
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces:
+              - istio-ingress
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-only-istio-ingress
+  namespace: payment-orchestration
+spec:
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces:
+              - istio-ingress
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-only-istio-ingress
+  namespace: org-new-mcs
+spec:
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces:
+              - istio-ingress
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-only-istio-ingress
+  namespace: org-retail-squad
+spec:
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces:
+              - istio-ingress
+---
+# ============================================================================
+# 3. LAYER 3 (Composite Waypoints): L7 policy — accept Channel, Intra-Composite,
+#    and read-only GET inspection from support-tools (Backstage)
+# ============================================================================
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: composite-domain-layer-guard
+  namespace: composite-domain
+spec:
+  targetRefs:
+    - kind: Gateway
+      group: gateway.networking.k8s.io
+      name: waypoint
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces:
+              - open-banking-hub
+              - payment-orchestration
+              - org-new-mcs
+              - org-retail-squad
+              - composite-domain
+              - composite-customer
+      to:
+        - operation:
+            ports: ["8080"]
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/support-tools/sa/backstage-portal
+      to:
+        - operation:
+            ports: ["8080"]
+            methods: ["GET", "HEAD"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: composite-customer-layer-guard
+  namespace: composite-customer
+spec:
+  targetRefs:
+    - kind: Gateway
+      group: gateway.networking.k8s.io
+      name: waypoint
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces:
+              - open-banking-hub
+              - payment-orchestration
+              - org-new-mcs
+              - org-retail-squad
+              - composite-domain
+              - composite-customer
+      to:
+        - operation:
+            ports: ["8080"]
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/support-tools/sa/backstage-portal
+      to:
+        - operation:
+            ports: ["8080"]
+            methods: ["GET", "HEAD"]
+---
+# ============================================================================
+# 4. LAYER 4 (Atomic Waypoint): L7 Inbound & Egress Guard
+#    - Inbound to atomic-layer services (:8080): ONLY from composite-* namespaces
+#      (Channel -> Atomic direct bypass returns HTTP 403!)
+#    - Egress to cpd-cp4i (:8080) & postgres.internal.org.vn (:5432): ONLY from atomic-layer
+# ============================================================================
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: atomic-layer-inbound-and-egress-guard
+  namespace: atomic-layer
+spec:
+  targetRefs:
+    - kind: Gateway
+      group: gateway.networking.k8s.io
+      name: waypoint
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces:
+              - composite-domain
+              - composite-customer
+      to:
+        - operation:
+            ports: ["8080"]
+            hosts:
+              - "core-ledger-atomic*"
+              - "party-reference-atomic*"
+    - from:
+        - source:
+            namespaces:
+              - atomic-layer
+      to:
+        - operation:
+            ports: ["8080", "5432"]
+---
+# ============================================================================
+# 5. LAYER 6 (DevEx / AI Tooling - Sidecars): Zero-Trust MCP Isolation
+# ============================================================================
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: mcp-restricted-egress
+  namespace: mcp
+spec:
+  outboundTrafficPolicy:
+    mode: REGISTRY_ONLY
+  egress:
+    - hosts:
+        - "./*"
+        - "istio-system/*"
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-only-backstage-to-mcp
+  namespace: mcp
+spec:
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/support-tools/sa/backstage-portal
+      to:
+        - operation:
+            ports: ["8080"]
+            methods: ["GET", "POST"]

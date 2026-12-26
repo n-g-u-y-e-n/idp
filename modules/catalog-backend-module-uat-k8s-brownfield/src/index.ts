@@ -22,6 +22,7 @@ import {
 import {
   DEFAULT_EXCLUDED_NAMESPACES,
   extractGitLabProjectSlug,
+  isIstioWaypointDeployment,
   mergeNonProdClusters,
   NonProdK8sClusterConfig,
   ReadOnlyNonProdK8sClient,
@@ -264,6 +265,9 @@ export class UatK8sBrownfieldEntityProvider implements EntityProvider {
       }
 
       for (const dep of snapshot.deployments) {
+        if (isIstioWaypointDeployment(dep)) {
+          continue;
+        }
         const rawName = dep.metadata.name;
         const entityName = sanitizeEntityName(rawName);
         if (governedNames.has(entityName) || seenNames.has(entityName)) {

@@ -69,6 +69,56 @@ export interface RedisInstanceHealth {
   connectedClients: number;
   hitRatePct: number;
   evictedKeys: number;
-  role: 'master' | 'replica' | 'standalone';
+  role: string;
   checkedAt: string;
+}
+
+export type LokiEnterpriseLayer =
+  | 'L1 Edge'
+  | 'L2 Channel'
+  | 'L3 Composite'
+  | 'L4 Atomic'
+  | 'L5 Platform'
+  | 'L6 DevEx / AI'
+  | 'Mesh / Other';
+
+export interface LokiTraceHop {
+  timestamp: string;
+  layer: LokiEnterpriseLayer;
+  namespace: string;
+  app: string;
+  pod: string;
+  container: string;
+  method?: string;
+  path?: string;
+  statusCode?: number;
+  durationMs?: number;
+  responseFlags?: string;
+  upstreamCluster?: string;
+  isError: boolean;
+  message: string;
+}
+
+export interface LokiRequestTraceResult {
+  requestId: string;
+  lokiConnected: boolean;
+  lookbackMinutes: number;
+  totalHops: number;
+  hasErrors: boolean;
+  layersTouched: LokiEnterpriseLayer[];
+  logQl: string;
+  grafanaExploreUrl?: string;
+  hops: LokiTraceHop[];
+  warning?: string;
+}
+
+export interface LokiRecentRequestSummary {
+  requestId: string;
+  timestamp: string;
+  namespace: string;
+  service: string;
+  method?: string;
+  path?: string;
+  statusCode?: number;
+  durationMs?: number;
 }

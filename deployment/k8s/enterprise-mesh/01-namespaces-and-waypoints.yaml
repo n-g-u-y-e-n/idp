@@ -1,0 +1,328 @@
+# 6-Layer Enterprise Namespace Topology, Istio Dataplane Enrollment, Waypoint Gateways,
+# and External Core Host Simulation (CoreDNS + external-sim)
+---
+# ============================================================================
+# External Core Simulation (Unmeshed, excluded from Backstage catalog discovery)
+# Maps cpd-cp4i.internal.org.vn -> cpd-cp4i-mock.external-sim.svc.cluster.local
+# Maps postgres.internal.org.vn -> idp-postgres.idp-system.svc.cluster.local
+# ============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  enterprise-external.override: |
+    rewrite name exact cpd-cp4i.internal.org.vn cpd-cp4i-mock.external-sim.svc.cluster.local
+    rewrite name exact postgres.internal.org.vn idp-postgres.idp-system.svc.cluster.local
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: external-sim
+  labels:
+    istio.io/dataplane-mode: none
+    istio-injection: disabled
+    idp.internal/enterprise-layer: external
+    idp.internal/mesh-mode: unmeshed
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cpd-cp4i-nginx-conf
+  namespace: external-sim
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      location / {
+        default_type application/json;
+        return 200 '{"upstream":"cpd-cp4i.internal.org.vn","system":"IBM-CP4I-T24","status":"OK"}\n';
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cpd-cp4i-mock
+  namespace: external-sim
+  labels:
+    app: cpd-cp4i-mock
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cpd-cp4i-mock
+  template:
+    metadata:
+      labels:
+        app: cpd-cp4i-mock
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: cpd-cp4i-nginx-conf
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cpd-cp4i-mock
+  namespace: external-sim
+spec:
+  selector:
+    app: cpd-cp4i-mock
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+# ============================================================================
+# LAYER 2: Channel / Orchestration (Ambient L4 - ztunnel)
+# ============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: open-banking-hub
+  labels:
+    istio.io/dataplane-mode: ambient
+    idp.internal/environment: uat
+    idp.internal/domain: open-banking
+    idp.internal/enterprise-layer: channel
+    idp.internal/mesh-mode: ambient
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: payment-orchestration
+  labels:
+    istio.io/dataplane-mode: ambient
+    idp.internal/environment: uat
+    idp.internal/domain: payment
+    idp.internal/enterprise-layer: channel
+    idp.internal/mesh-mode: ambient
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: org-new-mcs
+  labels:
+    istio.io/dataplane-mode: ambient
+    idp.internal/environment: uat
+    idp.internal/domain: mcs
+    idp.internal/enterprise-layer: channel
+    idp.internal/mesh-mode: ambient
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: org-retail-squad
+  labels:
+    istio.io/dataplane-mode: ambient
+    idp.internal/environment: uat
+    idp.internal/domain: retail-banking
+    idp.internal/enterprise-layer: channel
+    idp.internal/mesh-mode: ambient
+---
+# ============================================================================
+# LAYER 3: Domain / Composite Layer (Ambient + L7 Waypoint)
+# ============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: composite-domain
+  labels:
+    istio.io/dataplane-mode: ambient
+    istio.io/use-waypoint: waypoint
+    idp.internal/environment: uat
+    idp.internal/domain: composite-payment
+    idp.internal/enterprise-layer: composite
+    idp.internal/mesh-mode: ambient-waypoint
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: waypoint
+  namespace: composite-domain
+  labels:
+    istio.io/waypoint-for: all
+    idp.internal/enterprise-layer: composite
+spec:
+  gatewayClassName: istio-waypoint
+  listeners:
+    - name: mesh
+      port: 15008
+      protocol: HBONE
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: composite-customer
+  labels:
+    istio.io/dataplane-mode: ambient
+    istio.io/use-waypoint: waypoint
+    idp.internal/environment: uat
+    idp.internal/domain: composite-customer
+    idp.internal/enterprise-layer: composite
+    idp.internal/mesh-mode: ambient-waypoint
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: waypoint
+  namespace: composite-customer
+  labels:
+    istio.io/waypoint-for: all
+    idp.internal/enterprise-layer: composite
+spec:
+  gatewayClassName: istio-waypoint
+  listeners:
+    - name: mesh
+      port: 15008
+      protocol: HBONE
+---
+# ============================================================================
+# LAYER 4: Core / Atomic Layer (Ambient + L7 Waypoint for Inbound & Egress)
+# ============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: atomic-layer
+  labels:
+    istio.io/dataplane-mode: ambient
+    istio.io/use-waypoint: waypoint
+    idp.internal/environment: uat
+    idp.internal/domain: core-atomic
+    idp.internal/enterprise-layer: atomic
+    idp.internal/mesh-mode: ambient-waypoint
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: waypoint
+  namespace: atomic-layer
+  labels:
+    istio.io/waypoint-for: all
+    idp.internal/enterprise-layer: atomic
+spec:
+  gatewayClassName: istio-waypoint
+  listeners:
+    - name: mesh
+      port: 15008
+      protocol: HBONE
+---
+# ============================================================================
+# LAYER 5: Platform / Identity / Secrets (Unmeshed)
+# ============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vault
+  labels:
+    istio.io/dataplane-mode: none
+    istio-injection: disabled
+    idp.internal/environment: uat
+    idp.internal/domain: platform-security
+    idp.internal/enterprise-layer: platform
+    idp.internal/mesh-mode: unmeshed
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: keycloak
+  labels:
+    istio.io/dataplane-mode: none
+    istio-injection: disabled
+    idp.internal/environment: uat
+    idp.internal/domain: platform-identity
+    idp.internal/enterprise-layer: platform
+    idp.internal/mesh-mode: unmeshed
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+  labels:
+    istio.io/dataplane-mode: none
+    istio-injection: disabled
+    idp.internal/environment: uat
+    idp.internal/domain: platform-gitops
+    idp.internal/enterprise-layer: platform
+    idp.internal/mesh-mode: unmeshed
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: temporal
+  labels:
+    istio.io/dataplane-mode: none
+    istio-injection: disabled
+    idp.internal/environment: uat
+    idp.internal/domain: platform-workflow
+    idp.internal/enterprise-layer: platform
+    idp.internal/mesh-mode: unmeshed
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: airflow
+  labels:
+    istio.io/dataplane-mode: none
+    istio-injection: disabled
+    idp.internal/environment: uat
+    idp.internal/domain: platform-data
+    idp.internal/enterprise-layer: platform
+    idp.internal/mesh-mode: unmeshed
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: devlake
+  labels:
+    istio.io/dataplane-mode: none
+    istio-injection: disabled
+    idp.internal/environment: uat
+    idp.internal/domain: platform-dora
+    idp.internal/enterprise-layer: platform
+    idp.internal/mesh-mode: unmeshed
+---
+# ============================================================================
+# LAYER 6: DevEx / AI Tooling (Envoy Sidecar Mode)
+# ============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: support-tools
+  labels:
+    istio-injection: enabled
+    idp.internal/environment: uat
+    idp.internal/domain: developer-platform
+    idp.internal/enterprise-layer: devex-ai
+    idp.internal/mesh-mode: sidecar
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mcp
+  labels:
+    istio-injection: enabled
+    idp.internal/environment: uat
+    idp.internal/domain: ai-tooling
+    idp.internal/enterprise-layer: devex-ai
+    idp.internal/mesh-mode: sidecar

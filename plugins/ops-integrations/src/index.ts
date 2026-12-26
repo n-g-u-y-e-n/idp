@@ -1,16 +1,10 @@
 export {
-  opsIntegrationsPlugin as default,
   opsIntegrationsPlugin,
+  default,
   operationsRouteRef,
   defectDojoRouteRef,
 } from './plugin';
+export { OperationsHubPage } from './OperationsHubPage';
 export { DefectDojoPage } from './DefectDojoPage';
-export { opsIntegrationsApiRef, OpsIntegrationsClient } from './api';
-export type {
-  DoraMetricsSnapshot,
-  DefectDojoFinding,
-  DefectDojoSummary,
-  JiraIssueItem,
-  LogEntry,
-  RedisInstanceHealth,
-} from './api';
+export { LokiRequestTracePanel } from './components/LokiRequestTracePanel';
+export * from './api';

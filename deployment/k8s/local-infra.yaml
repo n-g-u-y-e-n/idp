@@ -557,6 +557,25 @@ data:
         access: proxy
         isDefault: true
         editable: true
+      - name: Istio Prometheus (L7 Mesh)
+        type: prometheus
+        uid: istio-prometheus
+        url: http://prometheus.istio-system.svc.cluster.local:9090
+        access: proxy
+        isDefault: false
+        editable: true
+        jsonData:
+          httpMethod: POST
+          timeInterval: 15s
+      - name: Cluster Loki (logging)
+        type: loki
+        uid: logging-loki
+        url: http://loki.logging.svc.cluster.local:3100
+        access: proxy
+        isDefault: false
+        editable: true
+        jsonData:
+          maxLines: 500
   dashboards.yaml: |
     apiVersion: 1
     providers:
@@ -581,6 +600,79 @@ metadata:
     app.kubernetes.io/component: observability
     app.kubernetes.io/part-of: backstage-idp
 data:
+  istio-enterprise-layers.json: |
+    {
+      "uid": "istio-enterprise-layers-l7",
+      "title": "Enterprise Istio Mesh — L7 Layer Traffic & Latency (No ztunnel)",
+      "tags": ["istio", "kiali", "service-mesh", "uat"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "15s",
+      "time": { "from": "now-30m", "to": "now" },
+      "panels": [
+        {
+          "id": 1,
+          "type": "timeseries",
+          "title": "L7 Request Rate by Destination Layer Namespace (RPS)",
+          "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "istio-prometheus" },
+          "fieldConfig": { "defaults": { "unit": "reqps" } },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (destination_service_namespace, reporter) (rate(istio_requests_total[1m]))",
+              "legendFormat": "{{destination_service_namespace}} ({{reporter}})"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "type": "timeseries",
+          "title": "L7 p95 Latency Across Waypoints & Sidecars (ms)",
+          "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "istio-prometheus" },
+          "fieldConfig": { "defaults": { "unit": "ms" } },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, sum by (le, destination_service_namespace) (rate(istio_request_duration_milliseconds_bucket[1m])))",
+              "legendFormat": "p95 {{destination_service_namespace}}"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "HTTP Status Codes & Policy Rejections (403 RBAC Denied)",
+          "gridPos": { "h": 7, "w": 12, "x": 0, "y": 9 },
+          "datasource": { "type": "prometheus", "uid": "istio-prometheus" },
+          "fieldConfig": { "defaults": { "unit": "reqps" } },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (response_code, destination_service_namespace) (rate(istio_requests_total[1m]))",
+              "legendFormat": "HTTP {{response_code}} -> {{destination_service_namespace}}"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "External Egress TCP Bytes (postgres.internal.org.vn)",
+          "gridPos": { "h": 7, "w": 12, "x": 12, "y": 9 },
+          "datasource": { "type": "prometheus", "uid": "istio-prometheus" },
+          "fieldConfig": { "defaults": { "unit": "Bps" } },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (source_workload_namespace, destination_service_name) (rate(istio_tcp_sent_bytes_total[1m]))",
+              "legendFormat": "{{source_workload_namespace}} -> {{destination_service_name}}"
+            }
+          ]
+        }
+      ]
+    }
   payment-process-api.json: |
     {
       "uid": "payment-process-api-overview",

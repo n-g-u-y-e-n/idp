@@ -42,6 +42,7 @@ const opsIntegrationsReadPerm = createPermission({
 const TOOL_NAV_ITEM_IDS = [
   'page:vault',
   'page:grafana',
+  'page:kiali',
   'page:jira',
   'page:ops-integrations/defectdojo',
   'page:dev-toolbox',
@@ -59,7 +60,8 @@ function resolveBlueprintIcon(id: string, href: string): IconName {
   if (id === 'page:ops-integrations' || href === '/ops') return 'pulse';
   if (id === 'page:ops-integrations/defectdojo') return 'warning-sign';
   if (id === 'page:vault' || href.startsWith('/vault')) return 'lock';
-  if (id === 'page:grafana' || href.startsWith('/grafana')) return 'timeline-area-chart';
+  if (id === 'page:grafana' || href.startsWith('/grafana') || href.startsWith('/tools/grafana')) return 'timeline-area-chart';
+  if (id === 'page:kiali' || href.startsWith('/tools/kiali')) return 'graph';
   if (id === 'page:jira' || href.startsWith('/tools/jira')) return 'projects';
   if (id === 'page:dev-toolbox') return 'wrench';
   if (id === 'page:explore') return 'compass';

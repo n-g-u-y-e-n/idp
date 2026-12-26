@@ -57,12 +57,25 @@ rules:
       - virtualservices
       - destinationrules
       - serviceentries
+      - sidecars
     verbs: ["get", "list", "watch"]
   - apiGroups: ["security.istio.io"]
     resources:
       - authorizationpolicies
       - requestauthentications
       - peerauthentications
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["telemetry.istio.io"]
+    resources:
+      - telemetries
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources:
+      - gatewayclasses
+      - gateways
+      - httproutes
+      - grpcroutes
+      - referencegrants
     verbs: ["get", "list", "watch"]
 # NOTE: `secrets` is intentionally OMITTED and write verbs are strictly forbidden.
 ---

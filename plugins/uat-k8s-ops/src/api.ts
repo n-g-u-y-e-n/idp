@@ -18,6 +18,14 @@ export interface UatClusterSummary {
     phase: string;
     domain?: string;
     environment: string;
+    enterpriseLayer?: string;
+    meshMode?: 'ambient-waypoint' | 'ambient' | 'sidecar' | 'unmeshed';
+    hasWaypoint?: boolean;
+    waypointName?: string;
+    waypointReady?: boolean;
+    mtlsMode?: string;
+    authorizationPolicyCount?: number;
+    serviceEntries?: string[];
   }>;
   counts: {
     namespaces: number;
@@ -30,11 +38,22 @@ export interface UatClusterSummary {
     argoCdSynced: number;
     istioVirtualServices: number;
     istioGateways: number;
+    istioWaypoints?: number;
+    istioAuthorizationPolicies?: number;
+    istioServiceEntries?: number;
   };
   istioGateways: Array<{
     name: string;
     namespace: string;
     hosts: string[];
+  }>;
+  istioServiceEntries?: Array<{
+    name: string;
+    namespace: string;
+    hosts: string[];
+    location: string;
+    useWaypoint: boolean;
+    ports: string[];
   }>;
   rbacPolicy: {
     mode: string;
@@ -55,6 +74,9 @@ export interface UatWorkloadItem {
   readyReplicas: number;
   availableReplicas: number;
   architectureLayer: string;
+  enterpriseLayer?: string;
+  meshMode?: 'ambient-waypoint' | 'ambient' | 'sidecar' | 'unmeshed';
+  hasWaypoint?: boolean;
   criticality: string;
   provenance: 'governed' | 'claimed' | 'observed';
   owner: string;

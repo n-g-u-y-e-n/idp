@@ -122,6 +122,11 @@ vault:
   token: ${VAULT_TOKEN}
   kvVersion: 2
 
+kiali:
+  # Same-origin path proxied by Backstage backend -> kiali.support-tools:20001 (zero Istio ingress changes)
+  url: ${KIALI_URL:-/kiali}
+  proxyTarget: ${KIALI_PROXY_TARGET:-http://kiali.support-tools.svc.cluster.local:20001/kiali}
+
 grafana:
   domain: ${GRAFANA_URL}
   unifiedAlerting: true
@@ -134,6 +139,10 @@ proxy:
       allowedMethods: ['GET']
       headers:
         Authorization: ${GRAFANA_AUTH_HEADER}
+    '/kiali/api':
+      target: ${KIALI_API_URL:-http://kiali.support-tools.svc.cluster.local:20001/kiali/api}
+      changeOrigin: true
+      allowedMethods: ['GET']
 
 opsIntegrations:
   mode: live
@@ -147,7 +156,17 @@ opsIntegrations:
     url: ${LINEARB_URL}
     token: ${LINEARB_API_TOKEN}
   logs:
-    lokiUrl: ${UAT_LOKI_URL}
+    lokiUrl: ${UAT_LOKI_URL:-http://loki.logging.svc.cluster.local:3100}
+    loki:
+      namespaceLabel: ${LOKI_NAMESPACE_LABEL:-namespace}
+      appLabel: ${LOKI_APP_LABEL:-app}
+      podLabel: ${LOKI_POD_LABEL:-pod}
+      containerLabel: ${LOKI_CONTAINER_LABEL:-container}
+      grafanaDatasourceUid: ${LOKI_GRAFANA_DATASOURCE_UID:-loki}
+      ingressNamespaces:
+        - istio-ingress
+        - istio-system
+      ingressAppRegex: 'istio-ingress|istio-ingressgateway'
     kibanaUrl: ${UAT_KIBANA_URL}
     kibanaApiKey: ${UAT_KIBANA_API_KEY}
     splunkUrl: ${UAT_SPLUNK_URL}

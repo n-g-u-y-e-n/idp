@@ -20,7 +20,9 @@ import { AuditClient } from '@internal/audit-client';
 import {
   DEFAULT_EXCLUDED_NAMESPACES,
   extractGitLabProjectSlug,
+  isIstioWaypointDeployment,
   K8sClusterSnapshot,
+  K8sNamespaceItem,
   mergeNonProdClusters,
   NonProdK8sClusterConfig,
   ReadOnlyNonProdK8sClient,
@@ -340,18 +342,86 @@ export async function createUatK8sOpsRouter(
       const syncedApps = snap.argoCdApplications.filter(
         a => a.status?.sync?.status === 'Synced',
       ).length;
+      const gatewayApiGws = snap.gatewayApiGateways ?? [];
+      const authzPolicies = snap.istioAuthorizationPolicies ?? [];
+      const peerAuths = snap.istioPeerAuthentications ?? [];
+      const serviceEntries = snap.istioServiceEntries ?? [];
+
+      const resolveNsPosture = (n: K8sNamespaceItem) => {
+        const nsName = n.metadata.name;
+        const labels = n.metadata.labels ?? {};
+        const waypointGw = gatewayApiGws.find(
+          gw =>
+            gw.metadata.namespace === nsName &&
+            (gw.spec?.gatewayClassName === 'istio-waypoint' ||
+              gw.metadata.name === (labels['istio.io/use-waypoint'] ?? 'waypoint')),
+        );
+        const hasWaypoint = Boolean(
+          labels['istio.io/use-waypoint'] || waypointGw,
+        );
+        const waypointProgrammed = Boolean(
+          waypointGw?.status?.conditions?.some(
+            c =>
+              (c.type === 'Programmed' || c.type === 'Accepted') &&
+              c.status === 'True',
+          ),
+        );
+        const dataplaneMode = labels['istio.io/dataplane-mode'];
+        const sidecarInjection = labels['istio-injection'];
+        const meshMode: 'ambient-waypoint' | 'ambient' | 'sidecar' | 'unmeshed' =
+          dataplaneMode === 'ambient' && hasWaypoint
+            ? 'ambient-waypoint'
+            : dataplaneMode === 'ambient'
+              ? 'ambient'
+              : sidecarInjection === 'enabled'
+                ? 'sidecar'
+                : (labels['idp.internal/mesh-mode'] as
+                    | 'ambient-waypoint'
+                    | 'ambient'
+                    | 'sidecar'
+                    | 'unmeshed'
+                    | undefined) ?? 'unmeshed';
+        const enterpriseLayer =
+          labels['idp.internal/enterprise-layer'] ?? 'application';
+        const nsAuthzCount = authzPolicies.filter(
+          p => p.metadata.namespace === nsName,
+        ).length;
+        const nsPeerAuth = peerAuths.find(p => p.metadata.namespace === nsName);
+        const nsServiceEntries = serviceEntries
+          .filter(se => se.metadata.namespace === nsName)
+          .flatMap(se => se.spec?.hosts ?? []);
+
+        return {
+          name: nsName,
+          phase: n.status?.phase ?? 'Active',
+          domain: labels['idp.internal/domain'],
+          environment:
+            labels['idp.internal/environment'] ?? snap.cluster.environment,
+          enterpriseLayer,
+          meshMode,
+          hasWaypoint,
+          waypointName:
+            waypointGw?.metadata.name ?? labels['istio.io/use-waypoint'],
+          waypointReady: hasWaypoint ? waypointProgrammed : false,
+          mtlsMode: nsPeerAuth?.spec?.mtls?.mode ?? 'INHERITED',
+          authorizationPolicyCount: nsAuthzCount,
+          serviceEntries: Array.from(new Set(nsServiceEntries)),
+        };
+      };
+
+      const waypointGateways = gatewayApiGws.filter(
+        gw => gw.spec?.gatewayClassName === 'istio-waypoint',
+      );
+
       return {
         ...snap.cluster,
         observedAt: snap.observedAt,
-        namespaces: snap.namespaces.map(n => ({
-          name: n.metadata.name,
-          phase: n.status?.phase ?? 'Active',
-          domain: n.metadata.labels?.['idp.internal/domain'],
-          environment: n.metadata.labels?.['idp.internal/environment'] ?? snap.cluster.environment,
-        })),
+        namespaces: snap.namespaces.map(resolveNsPosture),
         counts: {
           namespaces: snap.namespaces.length,
-          deployments: snap.deployments.length,
+          deployments: snap.deployments.filter(
+            d => !isIstioWaypointDeployment(d),
+          ).length,
           pods: snap.pods.length,
           runningPods,
           services: snap.services.length,
@@ -360,11 +430,24 @@ export async function createUatK8sOpsRouter(
           argoCdSynced: syncedApps,
           istioVirtualServices: snap.istioVirtualServices.length,
           istioGateways: snap.istioGateways.length,
+          istioWaypoints: waypointGateways.length,
+          istioAuthorizationPolicies: authzPolicies.length,
+          istioServiceEntries: serviceEntries.length,
         },
         istioGateways: snap.istioGateways.map(gw => ({
           name: gw.metadata.name,
           namespace: gw.metadata.namespace ?? 'default',
           hosts: (gw.spec?.servers ?? []).flatMap(s => s.hosts ?? []),
+        })),
+        istioServiceEntries: serviceEntries.map(se => ({
+          name: se.metadata.name,
+          namespace: se.metadata.namespace ?? 'default',
+          hosts: se.spec?.hosts ?? [],
+          location: se.spec?.location ?? 'MESH_EXTERNAL',
+          useWaypoint: Boolean(se.metadata.labels?.['istio.io/use-waypoint']),
+          ports: (se.spec?.ports ?? []).map(
+            p => `${p.number ?? 0}/${p.protocol ?? 'TCP'}`,
+          ),
         })),
         rbacPolicy: {
           mode: 'read-only',
@@ -402,11 +485,37 @@ export async function createUatK8sOpsRouter(
         continue;
       }
 
+      const nsByName = new Map(
+        snap.namespaces.map(n => [n.metadata.name, n.metadata.labels ?? {}]),
+      );
+      const waypointNsSet = new Set(
+        (snap.gatewayApiGateways ?? [])
+          .filter(gw => gw.spec?.gatewayClassName === 'istio-waypoint')
+          .map(gw => gw.metadata.namespace ?? ''),
+      );
+
       for (const dep of snap.deployments) {
+        if (isIstioWaypointDeployment(dep)) {
+          continue;
+        }
         const ns = dep.metadata.namespace ?? 'default';
         if (nsFilter && ns.toLowerCase() !== nsFilter) {
           continue;
         }
+        const nsLabels = nsByName.get(ns) ?? {};
+        const hasWaypoint = Boolean(
+          nsLabels['istio.io/use-waypoint'] || waypointNsSet.has(ns),
+        );
+        const meshMode: 'ambient-waypoint' | 'ambient' | 'sidecar' | 'unmeshed' =
+          nsLabels['istio.io/dataplane-mode'] === 'ambient' && hasWaypoint
+            ? 'ambient-waypoint'
+            : nsLabels['istio.io/dataplane-mode'] === 'ambient'
+              ? 'ambient'
+              : nsLabels['istio-injection'] === 'enabled'
+                ? 'sidecar'
+                : 'unmeshed';
+        const enterpriseLayer =
+          nsLabels['idp.internal/enterprise-layer'] ?? 'application';
         const name = dep.metadata.name;
         const entityName = sanitizeEntityName(name);
         const k8sId =
@@ -521,6 +630,9 @@ export async function createUatK8sOpsRouter(
             claim?.architectureLayer ??
             dep.metadata.labels?.['idp.internal/architecture-layer'] ??
             'service',
+          enterpriseLayer,
+          meshMode,
+          hasWaypoint,
           criticality: claim?.criticality ?? (provenance === 'governed' ? 'tier-1' : 'tier-3'),
           provenance,
           owner: claim?.owner ?? catalogInfo?.owner ?? 'unassigned',

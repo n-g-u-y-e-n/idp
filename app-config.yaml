@@ -65,7 +65,7 @@ events:
     gitlab:
       webhookSecret: ${GITLAB_WEBHOOK_SECRET:-dev-local-webhook-secret}
 
-# Active proxy endpoints consumed by official Backstage plugins (Grafana)
+# Active proxy endpoints consumed by official Backstage plugins (Grafana, Kiali)
 proxy:
   endpoints:
     '/grafana/api':
@@ -74,6 +74,10 @@ proxy:
       allowedMethods: ['GET']
       headers:
         Authorization: ${GRAFANA_AUTH_HEADER}
+    '/kiali/api':
+      target: ${KIALI_API_URL:-http://localhost:20001/kiali/api}
+      changeOrigin: true
+      allowedMethods: ['GET']
 
 auth:
   environment: development
@@ -143,9 +147,18 @@ kubernetes:
     - group: 'networking.istio.io'
       apiVersion: 'v1'
       plural: 'destinationrules'
+    - group: 'networking.istio.io'
+      apiVersion: 'v1'
+      plural: 'serviceentries'
     - group: 'security.istio.io'
       apiVersion: 'v1'
       plural: 'authorizationpolicies'
+    - group: 'gateway.networking.k8s.io'
+      apiVersion: 'v1'
+      plural: 'gateways'
+    - group: 'gateway.networking.k8s.io'
+      apiVersion: 'v1'
+      plural: 'httproutes'
 
 # Official Red Hat Argo CD plugin
 argocd:
@@ -165,6 +178,13 @@ vault:
   publicUrl: ${VAULT_PUBLIC_URL:-http://localhost:8200}
   token: ${VAULT_TOKEN:-dev-placeholder}
   kvVersion: 2
+
+# Kiali Istio Service Mesh Observability (L7 Envoy / Waypoint / Sidecar topology, no ztunnel PodMonitor)
+kiali:
+  # Embedded iframe base URL served via Backstage backend reverse proxy (zero Istio ingress changes needed)
+  url: ${KIALI_URL:-http://localhost:7007/kiali}
+  # Upstream Kiali target reached by Backstage backend (in-cluster: http://kiali.support-tools.svc.cluster.local:20001/kiali)
+  proxyTarget: ${KIALI_PROXY_TARGET:-http://localhost:20001/kiali}
 
 # Official Backstage Community Grafana plugin
 grafana:
@@ -194,6 +214,11 @@ explore:
       url: ${GRAFANA_URL:-https://grafana-uat.example.com}
       image: https://grafana.com/static/img/menu/grafana2.svg
       tags: ['observability', 'metrics', 'grafana']
+    - title: Kiali Service Mesh
+      description: Hybrid Istio Ambient, Waypoint, and Sidecar L7 topology, mTLS health, and layer policy validation.
+      url: ${KIALI_URL:-http://localhost:20001/kiali}
+      image: https://raw.githubusercontent.com/kiali/kiali.io/main/static/img/kiali_icon_darkbkg_128px.png
+      tags: ['observability', 'service-mesh', 'istio', 'kiali']
     - title: HashiCorp Vault
       description: Application secret paths, KV v2 versions, and access policies.
       url: ${VAULT_PUBLIC_URL:-https://vault-uat.example.com}
@@ -219,9 +244,33 @@ mcpChat:
   providers: []
   mcpServers: []
 
-# Ops Integrations (DefectDojo, Jira/LinearB DORA, Non-Prod Logs, Redis)
+# Ops Integrations (DefectDojo, Jira/LinearB DORA, Non-Prod Logs / Loki Request Trace, Redis)
 opsIntegrations:
   mode: fixture
+  logs:
+    lokiUrl: ${UAT_LOKI_URL:-http://localhost:3100}
+    loki:
+      namespaceLabel: ${LOKI_NAMESPACE_LABEL:-namespace}
+      appLabel: ${LOKI_APP_LABEL:-app}
+      podLabel: ${LOKI_POD_LABEL:-pod}
+      containerLabel: ${LOKI_CONTAINER_LABEL:-container}
+      grafanaDatasourceUid: ${LOKI_GRAFANA_DATASOURCE_UID:-logging-loki}
+      ingressNamespaces:
+        - istio-ingress
+        - istio-system
+      ingressAppRegex: 'istio-ingress|istio-ingressgateway'
+      traceNamespaces:
+        - istio-ingress
+        - istio-system
+        - open-banking-hub
+        - payment-orchestration
+        - org-new-mcs
+        - org-retail-squad
+        - composite-domain
+        - composite-customer
+        - atomic-layer
+        - support-tools
+        - mcp
   redis:
     instanceName: uat-redis
     environment: uat

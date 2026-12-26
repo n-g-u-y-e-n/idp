@@ -1,0 +1,101 @@
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+metadata:
+  name: enterprise-hybrid-ambient-mesh
+  namespace: istio-system
+spec:
+  profile: ambient
+  tag: 1.28.10
+  hub: docker.io/istio
+  meshConfig:
+    accessLogFile: /dev/stdout
+    defaultConfig:
+      proxyMetadata:
+        ISTIO_META_DNS_CAPTURE: "true"
+  components:
+    cni:
+      enabled: true
+      k8s:
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi
+    pilot:
+      enabled: true
+      k8s:
+        env:
+          - name: PILOT_ENABLE_IP_AUTOALLOCATE
+            value: "true"
+          - name: PILOT_ENABLE_AMBIENT
+            value: "true"
+        hpaSpec:
+          minReplicas: 1
+          maxReplicas: 1
+        resources:
+          requests:
+            cpu: 50m
+            memory: 192Mi
+          limits:
+            cpu: 500m
+            memory: 768Mi
+    ztunnel:
+      enabled: true
+      k8s:
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi
+    ingressGateways:
+      - name: istio-ingressgateway
+        namespace: istio-ingress
+        enabled: true
+        label:
+          app: istio-ingress
+          istio: ingressgateway
+        k8s:
+          hpaSpec:
+            minReplicas: 1
+            maxReplicas: 1
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 400m
+              memory: 256Mi
+          service:
+            type: LoadBalancer
+            ports:
+              - name: status-port
+                port: 15021
+                targetPort: 15021
+                protocol: TCP
+              - name: http2
+                port: 8080
+                targetPort: 8080
+                protocol: TCP
+              - name: https
+                port: 8443
+                targetPort: 8443
+                protocol: TCP
+              - name: http-kiali
+                port: 20001
+                targetPort: 20001
+                protocol: TCP
+  values:
+    global:
+      platform: k3s
+      proxy:
+        resources:
+          requests:
+            cpu: 15m
+            memory: 48Mi
+          limits:
+            cpu: 300m
+            memory: 256Mi

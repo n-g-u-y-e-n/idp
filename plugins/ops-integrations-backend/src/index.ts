@@ -10,6 +10,10 @@ import { resolveAdapterMode } from '@internal/integration-core';
 import { NonProdEnvironment } from '@internal/shared-types';
 import { DefectDojoAdapter } from './adapters/DefectDojoAdapter';
 import { JiraLinearBAdapter } from './adapters/JiraLinearBAdapter';
+import {
+  LokiLabelConfig,
+  LokiObservabilityAdapter,
+} from './adapters/LokiObservabilityAdapter';
 import { RedisMetricsAdapter } from './adapters/RedisMetricsAdapter';
 import { UnifiedLogsAdapter } from './adapters/UnifiedLogsAdapter';
 import {
@@ -72,9 +76,10 @@ export const opsIntegrationsPlugin = createBackendPlugin({
           ),
         });
 
+        const lokiUrl = config.getOptionalString('opsIntegrations.logs.lokiUrl');
         const logs = new UnifiedLogsAdapter({
           mode,
-          lokiUrl: config.getOptionalString('opsIntegrations.logs.lokiUrl'),
+          lokiUrl,
           kibanaUrl: config.getOptionalString('opsIntegrations.logs.kibanaUrl'),
           kibanaApiKey: config.getOptionalString(
             'opsIntegrations.logs.kibanaApiKey',
@@ -83,6 +88,35 @@ export const opsIntegrationsPlugin = createBackendPlugin({
           splunkToken: config.getOptionalString(
             'opsIntegrations.logs.splunkToken',
           ),
+        });
+
+        const lokiCfg = config.getOptionalConfig('opsIntegrations.logs.loki');
+        const labelOverrides: Partial<LokiLabelConfig> = {};
+        if (lokiCfg) {
+          const nsLabel = lokiCfg.getOptionalString('namespaceLabel');
+          const appLabel = lokiCfg.getOptionalString('appLabel');
+          const podLabel = lokiCfg.getOptionalString('podLabel');
+          const containerLabel = lokiCfg.getOptionalString('containerLabel');
+          const dsUid = lokiCfg.getOptionalString('grafanaDatasourceUid');
+          const ingressNamespaces = lokiCfg.getOptionalStringArray('ingressNamespaces');
+          const ingressAppRegex = lokiCfg.getOptionalString('ingressAppRegex');
+          const traceNamespaces = lokiCfg.getOptionalStringArray('traceNamespaces');
+
+          if (nsLabel) labelOverrides.namespaceLabel = nsLabel;
+          if (appLabel) labelOverrides.appLabel = appLabel;
+          if (podLabel) labelOverrides.podLabel = podLabel;
+          if (containerLabel) labelOverrides.containerLabel = containerLabel;
+          if (dsUid) labelOverrides.grafanaDatasourceUid = dsUid;
+          if (ingressNamespaces) labelOverrides.ingressNamespaces = ingressNamespaces;
+          if (ingressAppRegex) labelOverrides.ingressAppRegex = ingressAppRegex;
+          if (traceNamespaces) labelOverrides.traceNamespaces = traceNamespaces;
+        }
+
+        const loki = new LokiObservabilityAdapter({
+          mode,
+          lokiUrl,
+          grafanaBaseUrl: config.getOptionalString('grafana.domain'),
+          labels: labelOverrides,
         });
 
         const redisEnv =
@@ -115,6 +149,7 @@ export const opsIntegrationsPlugin = createBackendPlugin({
           defectDojo,
           jiraLinearB,
           logs,
+          loki,
           redis,
         });
 
@@ -132,6 +167,11 @@ export default opsIntegrationsPlugin;
 export * from './types';
 export { DefectDojoAdapter } from './adapters/DefectDojoAdapter';
 export { JiraLinearBAdapter } from './adapters/JiraLinearBAdapter';
+export {
+  LokiObservabilityAdapter,
+  parseAccessLogLine,
+  redactSensitiveLogLine,
+} from './adapters/LokiObservabilityAdapter';
 export { UnifiedLogsAdapter } from './adapters/UnifiedLogsAdapter';
 export { RedisMetricsAdapter } from './adapters/RedisMetricsAdapter';
 export {

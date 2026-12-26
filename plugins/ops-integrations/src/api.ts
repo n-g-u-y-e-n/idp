@@ -66,6 +66,56 @@ export interface RedisInstanceHealth {
   checkedAt: string;
 }
 
+export type LokiEnterpriseLayer =
+  | 'L1 Edge'
+  | 'L2 Channel'
+  | 'L3 Composite'
+  | 'L4 Atomic'
+  | 'L5 Platform'
+  | 'L6 DevEx / AI'
+  | 'Mesh / Other';
+
+export interface LokiTraceHop {
+  timestamp: string;
+  layer: LokiEnterpriseLayer;
+  namespace: string;
+  app: string;
+  pod: string;
+  container: string;
+  method?: string;
+  path?: string;
+  statusCode?: number;
+  durationMs?: number;
+  responseFlags?: string;
+  upstreamCluster?: string;
+  isError: boolean;
+  message: string;
+}
+
+export interface LokiRequestTraceResult {
+  requestId: string;
+  lokiConnected: boolean;
+  lookbackMinutes: number;
+  totalHops: number;
+  hasErrors: boolean;
+  layersTouched: LokiEnterpriseLayer[];
+  logQl: string;
+  grafanaExploreUrl?: string;
+  hops: LokiTraceHop[];
+  warning?: string;
+}
+
+export interface LokiRecentRequestSummary {
+  requestId: string;
+  timestamp: string;
+  namespace: string;
+  service: string;
+  method?: string;
+  path?: string;
+  statusCode?: number;
+  durationMs?: number;
+}
+
 export interface OpsIntegrationsApi {
   getDefectDojoFindings(product?: string): Promise<DefectDojoSummary>;
   getDoraMetrics(scope?: string, windowDays?: number): Promise<DoraMetricsSnapshot>;
@@ -79,6 +129,13 @@ export interface OpsIntegrationsApi {
     level?: string;
     limit?: number;
   }): Promise<LogEntry[]>;
+  traceByRequestId(params: {
+    requestId: string;
+    lookbackMinutes?: number;
+  }): Promise<LokiRequestTraceResult>;
+  listRecentRequestIds(params?: {
+    windowMinutes?: number;
+  }): Promise<LokiRecentRequestSummary[]>;
   getRedisHealth(): Promise<RedisInstanceHealth>;
 }
 
@@ -111,7 +168,10 @@ export class OpsIntegrationsClient implements OpsIntegrationsApi {
     return this.requestJson<DefectDojoSummary>(`/defectdojo/findings${qs}`);
   }
 
-  getDoraMetrics(scope = 'payment-platform', windowDays = 30): Promise<DoraMetricsSnapshot> {
+  getDoraMetrics(
+    scope = 'payment-platform',
+    windowDays = 30,
+  ): Promise<DoraMetricsSnapshot> {
     return this.requestJson<DoraMetricsSnapshot>(
       `/dora?scope=${encodeURIComponent(scope)}&windowDays=${windowDays}`,
     );
@@ -145,6 +205,29 @@ export class OpsIntegrationsClient implements OpsIntegrationsApi {
     if (params.level) qs.set('level', params.level);
     const data = await this.requestJson<{ items: LogEntry[] }>(
       `/logs/search?${qs.toString()}`,
+    );
+    return data.items;
+  }
+
+  traceByRequestId(params: {
+    requestId: string;
+    lookbackMinutes?: number;
+  }): Promise<LokiRequestTraceResult> {
+    const qs = new URLSearchParams({
+      requestId: params.requestId,
+      lookbackMinutes: String(params.lookbackMinutes ?? 60),
+    });
+    return this.requestJson<LokiRequestTraceResult>(`/loki/trace?${qs.toString()}`);
+  }
+
+  async listRecentRequestIds(params?: {
+    windowMinutes?: number;
+  }): Promise<LokiRecentRequestSummary[]> {
+    const qs = new URLSearchParams({
+      windowMinutes: String(params?.windowMinutes ?? 30),
+    });
+    const data = await this.requestJson<{ items: LokiRecentRequestSummary[] }>(
+      `/loki/recent-traces?${qs.toString()}`,
     );
     return data.items;
   }

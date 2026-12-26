@@ -1,8 +1,13 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { renderInTestApp } from '@backstage/frontend-test-utils';
+import { LOADING_DEADLINE_MS } from '@internal/shared-types';
 import { MicroFrontendContainer } from './MicroFrontendContainer';
 
 describe('MicroFrontendContainer', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('renders an embedded micro-frontend iframe with toolbar controls', () => {
     const onReset = jest.fn();
 
@@ -34,5 +39,27 @@ describe('MicroFrontendContainer', () => {
     expect(
       screen.getByLabelText('Fullscreen HashiCorp Vault UI'),
     ).toBeInTheDocument();
+  });
+
+  it('cancels the loading deadline timeout once the iframe finishes loading', () => {
+    jest.useFakeTimers();
+
+    renderInTestApp(
+      <MicroFrontendContainer
+        title="Kiali Service Mesh"
+        src="http://localhost:20001/kiali/console/graph/namespaces?kiosk=true"
+      />,
+    );
+
+    const iframe = screen.getByTitle('Kiali Service Mesh');
+    fireEvent.load(iframe);
+
+    act(() => {
+      jest.advanceTimersByTime(LOADING_DEADLINE_MS + 1000);
+    });
+
+    expect(
+      screen.queryByText(/exceeded .* loading deadline/i),
+    ).not.toBeInTheDocument();
   });
 });

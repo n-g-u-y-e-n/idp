@@ -15,6 +15,7 @@ import {
 import { AuditClient } from '@internal/audit-client';
 import { DefectDojoAdapter } from './adapters/DefectDojoAdapter';
 import { JiraLinearBAdapter } from './adapters/JiraLinearBAdapter';
+import { LokiObservabilityAdapter } from './adapters/LokiObservabilityAdapter';
 import { UnifiedLogsAdapter } from './adapters/UnifiedLogsAdapter';
 import { RedisMetricsAdapter } from './adapters/RedisMetricsAdapter';
 
@@ -43,6 +44,15 @@ const logQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
+const lokiTraceSchema = z.object({
+  requestId: z.string().min(4).max(128),
+  lookbackMinutes: z.coerce.number().int().min(5).max(1440).default(60),
+});
+
+const lokiRecentTracesSchema = z.object({
+  windowMinutes: z.coerce.number().int().min(5).max(360).default(30),
+});
+
 export interface OpsRouterOptions {
   httpAuth: HttpAuthService;
   auth: AuthService;
@@ -52,6 +62,7 @@ export interface OpsRouterOptions {
   defectDojo: DefectDojoAdapter;
   jiraLinearB: JiraLinearBAdapter;
   logs: UnifiedLogsAdapter;
+  loki: LokiObservabilityAdapter;
   redis: RedisMetricsAdapter;
 }
 
@@ -66,6 +77,7 @@ export async function createOpsIntegrationsRouter(
     defectDojo,
     jiraLinearB,
     logs,
+    loki,
     redis,
   } = options;
 
@@ -96,6 +108,7 @@ export async function createOpsIntegrationsRouter(
       defectDojo.healthCheck(),
       jiraLinearB.healthCheck(),
       logs.healthCheck(),
+      loki.healthCheck(),
       redis.healthCheck(),
     ]);
     res.json({
@@ -146,6 +159,44 @@ export async function createOpsIntegrationsRouter(
       },
     });
     res.json({ items: entries });
+  });
+
+  // Poor-Man's Distributed Tracing via Loki x-request-id
+  router.get('/loki/trace', async (req, res) => {
+    const { actor } = await requirePerm(req, opsLogsReadPermission);
+    const parsed = lokiTraceSchema.safeParse(req.query);
+    if (!parsed.success) {
+      throw new InputError(`Invalid trace query: ${parsed.error.message}`);
+    }
+    const trace = await loki.traceByRequestId({
+      requestId: parsed.data.requestId,
+      lookbackMinutes: parsed.data.lookbackMinutes,
+    });
+    await audit.emit({
+      actor,
+      action: 'ops.loki.trace',
+      resourceType: 'loki',
+      resourceId: parsed.data.requestId,
+      environment: 'uat',
+      result: 'SUCCESS',
+      metadata: {
+        totalHops: trace.totalHops,
+        lookbackMinutes: trace.lookbackMinutes,
+      },
+    });
+    res.json(trace);
+  });
+
+  router.get('/loki/recent-traces', async (req, res) => {
+    await requirePerm(req, opsLogsReadPermission);
+    const parsed = lokiRecentTracesSchema.safeParse(req.query);
+    if (!parsed.success) {
+      throw new InputError(`Invalid recent traces query: ${parsed.error.message}`);
+    }
+    const items = await loki.listRecentRequestIds({
+      windowMinutes: parsed.data.windowMinutes,
+    });
+    res.json({ items });
   });
 
   router.get('/redis/health', async (req, res) => {

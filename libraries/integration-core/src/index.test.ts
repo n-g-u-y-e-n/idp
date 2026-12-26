@@ -1,7 +1,9 @@
 import {
   assertNonProdTarget,
   CircuitBreaker,
+  DEFAULT_EXCLUDED_NAMESPACES,
   IdpIntegrationError,
+  isIstioWaypointDeployment,
   isProdIdentifier,
   REDACTED_VALUE,
   redactRecord,
@@ -11,6 +13,39 @@ import {
 } from './index';
 
 describe('integration-core', () => {
+  describe('Istio mesh brownfield filters', () => {
+    it('excludes istio-system, istio-ingress, and external-sim from brownfield discovery', () => {
+      expect(DEFAULT_EXCLUDED_NAMESPACES.has('istio-system')).toBe(true);
+      expect(DEFAULT_EXCLUDED_NAMESPACES.has('istio-ingress')).toBe(true);
+      expect(DEFAULT_EXCLUDED_NAMESPACES.has('external-sim')).toBe(true);
+    });
+
+    it('detects auto-provisioned Istio Waypoint deployments accurately', () => {
+      expect(
+        isIstioWaypointDeployment({
+          metadata: {
+            name: 'waypoint',
+            namespace: 'atomic-layer',
+            labels: {
+              'gateway.networking.k8s.io/gateway-class-name': 'istio-waypoint',
+              'gateway.networking.k8s.io/gateway-name': 'waypoint',
+            },
+          },
+        }),
+      ).toBe(true);
+
+      expect(
+        isIstioWaypointDeployment({
+          metadata: {
+            name: 'core-ledger-atomic',
+            namespace: 'atomic-layer',
+            labels: { app: 'core-ledger-atomic' },
+          },
+        }),
+      ).toBe(false);
+    });
+  });
+
   describe('NonProdGuard', () => {
     it('identifies production identifiers accurately', () => {
       expect(isProdIdentifier('aks-sea-pta-prd-01')).toBe(true);
